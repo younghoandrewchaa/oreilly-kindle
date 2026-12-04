@@ -34,7 +34,7 @@ class TransportTests(unittest.TestCase):
     @patch('oreilly_kindle.transport.time.sleep')
     def test_cross_host_redirect_strips_cookies(self, _):
         client, session = self.client([Response(302, headers={'Location': 'https://cdn.example/image.png'}), Response()])
-        with patch('oreilly_kindle.transport.validate_url', side_effect=lambda url: url):
+        with patch('oreilly_kindle.transport.validate_url', return_value=['93.184.216.34']):
             self.assertEqual(client.get_bytes('https://learning.oreilly.com/image'), b'ok')
         self.assertEqual(session.calls[0][1]['headers']['Cookie'], 'orm-jwt=SECRET')
         self.assertNotIn('Cookie', session.calls[1][1]['headers'])
@@ -43,13 +43,13 @@ class TransportTests(unittest.TestCase):
     @patch('oreilly_kindle.transport.time.sleep')
     def test_retry_is_bounded_and_auth_errors_hide_tokens(self, _):
         client, session = self.client([Response(503), Response(429), Response()])
-        with patch('oreilly_kindle.transport.validate_url', side_effect=lambda url: url):
+        with patch('oreilly_kindle.transport.validate_url', return_value=['93.184.216.34']):
             self.assertEqual(client.get_bytes('https://learning.oreilly.com/test'), b'ok')
         self.assertEqual(len(session.calls), 3)
         self.assertEqual(session.calls[0][1]['timeout'], 30)
         for status in [401, 403, 500]:
             client, session = self.client([Response(status)] * 3)
-            with patch('oreilly_kindle.transport.validate_url', side_effect=lambda url: url), self.assertRaises(Error) as result:
+            with patch('oreilly_kindle.transport.validate_url', return_value=['93.184.216.34']), self.assertRaises(Error) as result:
                 client.get_bytes('https://learning.oreilly.com/test?token=SECRET')
             self.assertNotIn('SECRET', str(result.exception))
         self.assertEqual(len(session.calls), 3)

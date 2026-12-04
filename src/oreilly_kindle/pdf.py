@@ -40,8 +40,12 @@ def combined_html(book: PreparedBook) -> str:
         for node in soup.find_all(True):
             if node.get('id'):
                 node['id'] = ident + '--' + node['id']
-            if node.get('href'):
-                node['href'] = target(node['href'], ch.filename)
+            for attr in ('href', 'xlink:href'):
+                if node.get(attr):
+                    node[attr] = target(node[attr], ch.filename)
+            for attr in ('fill', 'stroke', 'filter', 'clip-path', 'mask', 'marker-start', 'marker-mid', 'marker-end'):
+                if node.get(attr) and 'url(' in node[attr]:
+                    node[attr] = css_transform(node[attr], lambda ref: target(ref, ch.filename) if ref.startswith('#') else ref)
             if node.get('style'):
                 node['style'] = css_transform(node['style'], lambda ref: target(ref, ch.filename) if ref.startswith('#') else ref)
         head.extend(str(node) for node in soup.head.find_all(['style', 'link']))

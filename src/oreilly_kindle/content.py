@@ -6,11 +6,13 @@ import json
 import mimetypes
 from pathlib import Path
 import posixpath
+import xml.etree.ElementTree as ET
 from typing import Callable
 from urllib.parse import unquote, urldefrag, urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 import tinycss2
+import tinyhtml5
 
 from .errors import Error
 from .models import Book
@@ -76,16 +78,67 @@ def media_type(name: str, body: bytes) -> str:
     return mimetypes.guess_type(name)[0] or 'application/octet-stream'
 
 
+
+def validate_image(body: bytes, mime: str) -> None:
+    signatures = {
+        'image/png': lambda: body.startswith(b'\x89PNG\r\n\x1a\n'),
+        'image/jpeg': lambda: body.startswith(b'\xff\xd8\xff'),
+        'image/gif': lambda: body.startswith((b'GIF87a', b'GIF89a')),
+        'image/webp': lambda: body.startswith(b'RIFF') and body[8:12] == b'WEBP',
+        'image/bmp': lambda: body.startswith(b'BM'),
+        'image/tiff': lambda: body.startswith((b'II*\x00', b'MM\x00*')),
+        'image/avif': lambda: body[4:8] == b'ftyp' and b'avif' in body[8:32],
+    }
+    if mime == 'image/svg+xml':
+        try:
+            tree = ET.fromstring(body)
+            valid = tree.tag.rsplit('}', 1)[-1] == 'svg'
+        except ET.ParseError:
+            valid = False
+    else:
+        valid = mime in signatures and signatures[mime]()
+    if not valid:
+        raise Error('A required image has an invalid or unsupported file signature.')
+
+
 def xhtml(title: str, body: str, head: str = '', language: str = 'en') -> str:
     return ('<?xml version="1.0" encoding="utf-8"?>\n'
-            '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" '
+            '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xmlns:xlink="http://www.w3.org/1999/xlink" '
             f'lang="{html.escape(language, quote=True)}"><head><title>{html.escape(title)}</title>'
             f'{head}</head><body>{body}</body></html>')
 
 
+
+def responsive_image(srcset: str) -> str | None:
+    """Pick the largest declared candidate, retaining commas within data URLs."""
+    candidates = []
+    position = 0
+    while position < len(srcset):
+        while position < len(srcset) and (srcset[position].isspace() or srcset[position] == ','):
+            position += 1
+        start = position
+        while position < len(srcset) and not srcset[position].isspace():
+            position += 1
+        raw = srcset[start:position]
+        url = raw.rstrip(',')
+        descriptor = ''
+        if not raw.endswith(','):
+            start = position
+            while position < len(srcset) and srcset[position] != ',':
+                position += 1
+            descriptor = srcset[start:position].strip()
+        try:
+            score = float(descriptor[:-1]) if descriptor.endswith(('w', 'x')) else 1.0
+        except ValueError:
+            continue
+        if url and score > 0:
+            candidates.append((score, url))
+    return max(candidates, key=lambda item: item[0])[1] if candidates else None
+
+
 class ResourceStore:
-    def __init__(self, client, root: Path):
-        self.client, self.root = client, root
+    def __init__(self, client, root: Path, progress: Callable[[str], None]):
+        self.client, self.root, self.progress = client, root, progress
         self.names: dict[str, str] = {}
         self.resources: dict[str, str] = {}
         self.active: set[str] = set()
@@ -103,6 +156,7 @@ class ResourceStore:
             return self.names[url] + ('#' + fragment if fragment else '')
         if len(self.names) >= 10000:
             raise Error('Book resource limit exceeded.')
+        self.progress(f'Resource {len(self.names) + 1}…')
         body = self.client.get_bytes(url)
         if not body:
             raise Error('A required resource was empty.')
@@ -110,6 +164,11 @@ class ResourceStore:
         if css:
             suffix = '.css'
         mime = 'text/css' if css else media_type(parts.path, body)
+        prefix = body.lstrip()[:512].lower()
+        if prefix.startswith((b'<!doctype html', b'<html', b'<head', b'<body')):
+            raise Error('A required resource returned an HTML page instead of its content.')
+        if mime.startswith('image/'):
+            validate_image(body, mime)
         if not suffix or len(suffix) > 10 or not suffix[1:].isalnum():
             suffix = mimetypes.guess_extension(mime) or '.bin'
         name = 'assets/' + hashlib.sha256(url.encode()).hexdigest()[:24] + suffix
@@ -148,9 +207,41 @@ class ResourceStore:
         return name + ('#' + fragment if fragment else '')
 
 
+
+def parse_chapter_html(raw: bytes) -> BeautifulSoup:
+    """HTML5 parsing preserves foreign-content names such as SVG viewBox."""
+    tree = tinyhtml5.parse(raw, namespace_html_elements=False, default_encoding='utf-8')
+    svg_ns = 'http://www.w3.org/2000/svg'
+    html_ns = 'http://www.w3.org/1999/xhtml'
+    def normalize(node, inherited=html_ns):
+        if not isinstance(node.tag, str):
+            return
+        if node.tag.startswith('{'):
+            namespace, name = node.tag[1:].split('}', 1)
+        else:
+            namespace, name = html_ns, node.tag
+        node.tag = name
+        if namespace != inherited:
+            node.set('xmlns', namespace)
+        for key in list(node.attrib):
+            if key.startswith('{http://www.w3.org/1999/xlink}'):
+                node.set('xlink:' + key.split('}', 1)[1], node.attrib.pop(key))
+            elif key.startswith('{http://www.w3.org/2000/xmlns/}'):
+                local = key.split('}', 1)[1]
+                node.set('xmlns' if local == 'xmlns' else 'xmlns:' + local, node.attrib.pop(key))
+            elif key.startswith('{http://www.w3.org/XML/1998/namespace}'):
+                node.set('xml:' + key.split('}', 1)[1], node.attrib.pop(key))
+        for child in node:
+            normalize(child, namespace)
+    normalize(tree)
+    tree.set('xmlns:epub', 'http://www.idpf.org/2007/ops')
+    tree.set('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    return BeautifulSoup(ET.tostring(tree, encoding='utf-8'), 'xml')
+
+
 def prepare_book(book: Book, client, root: Path, progress: Callable[[str], None]) -> PreparedBook:
     root.mkdir(parents=True, exist_ok=True)
-    store = ResourceStore(client, root)
+    store = ResourceStore(client, root, progress)
     local = [LocalChapter(f'chapter-{i:04d}.xhtml', ch.title) for i, ch in enumerate(book.chapters, 1)]
     by_filename = {ch.filename: entry.filename for ch, entry in zip(book.chapters, local)}
     by_url = {urldefrag(ch.url)[0]: entry.filename for ch, entry in zip(book.chapters, local)}
@@ -178,10 +269,22 @@ def prepare_book(book: Book, client, root: Path, progress: Callable[[str], None]
         raw = client.get_bytes(ch.url)
         if not raw:
             raise Error('A required chapter was empty.')
-        soup = BeautifulSoup(raw, 'lxml')
+        soup = parse_chapter_html(raw)
         container = soup.find(id='sbo-rt-content') or soup.body
         if not container or not (container.get_text(strip=True) or container.find(['img', 'svg'])):
             raise Error('A chapter had no readable content.')
+        if container.name == 'body':
+            container.name = 'div'  # Preserve body IDs/classes on a valid content wrapper.
+        for image in container.find_all('img'):
+            srcset = image.get('srcset')
+            if not srcset and image.parent.name == 'picture':
+                source = image.parent.find('source', srcset=True)
+                srcset = source.get('srcset') if source else None
+            candidate = responsive_image(srcset) if srcset else None
+            if candidate:
+                image['src'] = candidate
+            if not image.get('src'):
+                raise Error('A required image is missing its source.')
         all_assets = ch.images + ch.stylesheets
 
         def resolve_resource(ref):
@@ -207,12 +310,19 @@ def prepare_book(book: Book, client, root: Path, progress: Callable[[str], None]
         for style in soup.head.find_all('style') if soup.head else []:
             value = style.get('data-template') or style.get_text()
             head += '<style>' + html.escape(css_transform(value, resource)) + '</style>'
-        for node in list(container.find_all(True)):
+        for node in [container] + list(container.find_all(True)):
             if node.decomposed:
                 continue
-            if node.name in {'script', 'iframe', 'object', 'embed', 'form', 'base', 'link'}:
+            if node.name in {'script', 'iframe', 'object', 'embed', 'form', 'base', 'link'} or (node.name == 'source' and node.parent.name == 'picture'):
                 node.decompose()
                 continue
+            if node.name == 'a' and node.get('name'):
+                if not node.get('id'):
+                    node['id'] = node['name']
+                elif node['id'] != node['name']:
+                    alias = soup.new_tag('span', id=node['name'])
+                    node.insert_before(alias)
+                del node['name']
             for attr in list(node.attrs):
                 if attr.lower().startswith('on') or attr in {'srcset', 'integrity', 'crossorigin'}:
                     del node[attr]
@@ -226,6 +336,9 @@ def prepare_book(book: Book, client, root: Path, progress: Callable[[str], None]
                     node[attr] = resource(node[attr])
             if node.get('href'):
                 ref = node['href']
+                if ref.startswith('//'):
+                    ref = 'https:' + ref
+                    node['href'] = ref
                 if node.name not in {'a', 'area'}:
                     node['href'] = resource(ref)
                 elif ref.startswith('#'):
@@ -238,6 +351,8 @@ def prepare_book(book: Book, client, root: Path, progress: Callable[[str], None]
                         pass
                     elif urlsplit(ref).scheme:
                         del node['href']
+                    elif Path(urlsplit(ref).path).suffix.lower() not in {'.html', '.xhtml', '.htm', ''}:
+                        node['href'] = resource(ref)
                     else:
                         raise Error('A book link points to a missing chapter.')
         for img in ch.images:
@@ -249,6 +364,8 @@ def prepare_book(book: Book, client, root: Path, progress: Callable[[str], None]
         result = []
         for item in items:
             ref = item.get('reference_id') or item.get('href') or ''
+            if item.get('fragment') and ref:
+                ref = urldefrag(ref)[0] + '#' + item['fragment'].lstrip('#')
             target = chapter_link(ref) if ref else None
             children = navigation(item.get('children', []))
             if ref and not target:

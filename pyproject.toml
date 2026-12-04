@@ -9,10 +9,10 @@ description = "Personal O'Reilly book exports for offline reading"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
-dependencies = ["beautifulsoup4>=4.13,<5", "lxml>=5,<7", "tinycss2>=1.4,<2", "curl-cffi>=0.13,<0.15"]
+dependencies = ["beautifulsoup4>=4.13,<5", "lxml>=5,<7", "tinycss2>=1.4,<2", "tinyhtml5>=2,<3", "curl-cffi>=0.13,<0.15"]
 
 [project.optional-dependencies]
-pdf = ["weasyprint>=68,<71", "pypdf>=6,<8"]
+pdf = ["weasyprint>=70,<71", "pypdf>=6,<8"]
 login = ["playwright>=1.58,<2"]
 dev = ["pypdf>=6,<8"]
 

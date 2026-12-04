@@ -67,3 +67,25 @@ class AuthTests(unittest.TestCase):
             result = main(['download', 'https://evil.example/book', '--cookies', 'absent.json'])
         self.assertNotEqual(result, 0)
         self.assertNotIn('Traceback', err.getvalue())
+
+    def test_login_exports_only_applicable_session_after_confirmation(self):
+        from unittest.mock import MagicMock
+        driver = MagicMock()
+        context = driver.chromium.launch.return_value.new_context.return_value
+        context.cookies.return_value = [
+            {'name':'orm-jwt', 'value':'PRIVATE', 'domain':'.oreilly.com', 'expires':-1},
+            {'name':'unrelated', 'value':'OTHER', 'domain':'example.com', 'expires':-1}]
+        with tempfile.TemporaryDirectory() as tmp, patch('oreilly_kindle.auth.browser_driver') as factory:
+            factory.return_value.__enter__.return_value = driver
+            path = Path(tmp)/'session.json'
+            with patch('builtins.input',return_value='save'):
+                login(path)
+            self.assertEqual(load_cookies(path), {'orm-jwt':'PRIVATE'})
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_login_existing_file_refused_before_browser_opens(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('oreilly_kindle.auth.browser_driver') as factory:
+            path=Path(tmp)/'session.json'; path.write_text('{"orm-jwt":"old"}')
+            with self.assertRaises(Error): login(path)
+            self.assertEqual(load_cookies(path), {'orm-jwt':'old'})
+            self.assertFalse(factory.called)

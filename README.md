@@ -100,7 +100,7 @@ python -m pip install -e '.[login,pdf,dev]'
 python -m unittest discover -s tests -v
 ```
 
-Tests use offline book fixtures and cover retrieval ordering/pagination, scoped cookies and redirects, asset/link rewriting, EPUB structure/anchors, PDF text/bookmarks, login cancellation, overwrite handling and staged publication. Fixture PDF pages were rendered with Poppler and visually inspected. External EPUBCheck is not bundled.
+The 37 tests use offline book fixtures and cover retrieval ordering/pagination, scoped cookies and redirects, asset/link rewriting, EPUB structure/anchors, PDF text/bookmarks, login cancellation, overwrite handling and staged publication. Fixture PDF pages were rendered with Poppler and visually inspected. External EPUBCheck is not bundled. See [verification details](docs/verification.md) for the review results and implementation decisions.
 
 **A real authenticated download and on-device Kindle rendering remain unverified.** They require your explicitly supplied session and device. No credentials were read from the reference project during development.
 

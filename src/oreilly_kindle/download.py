@@ -57,7 +57,6 @@ def download(book_id: str, *, cookies_path: Path, output: Path, format: str,
                     else:
                         # link() is atomic and refuses an existing target, including symlinks.
                         os.link(source, destination)
-                        source.unlink()
                     published.append(destination)
             except OSError:
                 detail = ', '.join(str(p) for p in published) if published else 'none'

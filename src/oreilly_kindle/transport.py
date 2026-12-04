@@ -8,7 +8,7 @@ from urllib.parse import urljoin, urlsplit
 from .errors import Error
 
 
-def validate_url(url: str) -> str:
+def validate_url(url: str) -> list[str]:
     try:
         parsed = urlsplit(url)
         if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password or parsed.port not in (None, 443):
@@ -18,7 +18,7 @@ def validate_url(url: str) -> str:
             raise ValueError
     except (ValueError, OSError):
         raise Error('Resource URL is unsafe or its public host cannot be resolved.') from None
-    return url
+    return list(dict.fromkeys(row[4][0] for row in addresses))
 
 
 def create_session():
@@ -44,8 +44,11 @@ class Client:
     def get_bytes(self, url: str) -> bytes:
         current = urljoin('https://learning.oreilly.com/', url)
         for redirect in range(6):
-            validate_url(current)
+            addresses = validate_url(current)
             host = urlsplit(current).hostname
+            from curl_cffi.const import CurlOpt
+            pinned = ','.join('[' + address + ']' if ':' in address else address for address in addresses)
+            self.session.curl_options = {CurlOpt.PROXY: b'', CurlOpt.RESOLVE: [f'{host}:443:{pinned}'.encode()]}
             headers = {'Accept': '*/*'}
             if host == 'learning.oreilly.com':
                 headers['Cookie'] = '; '.join(f'{key}={value}' for key, value in self.cookies.items())
@@ -87,7 +90,7 @@ class Client:
             if not body:
                 raise Error('Resource response was empty; export stopped.')
             prefix = body[:5000].lower()
-            if any(marker in prefix for marker in [b'captcha', b'<title>access denied', b'<title>just a moment', b'name="password"']):
+            if any(marker in prefix for marker in [b'<title>captcha', b'id="captcha"', b'<title>access denied', b'<title>just a moment', b'name="password"']):
                 raise Error('Browser sign-in or verification required; export stopped.')
             return body
         raise Error('Too many resource redirects.')
