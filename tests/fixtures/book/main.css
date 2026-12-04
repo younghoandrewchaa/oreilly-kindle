@@ -1,0 +1,4 @@
+@import "nested.css";
+body {color: #222; font-family: serif;}
+.diagram {background-image: url('../images/diagram.svg');}
+pre {white-space: pre-wrap;}
