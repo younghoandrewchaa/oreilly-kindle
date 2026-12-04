@@ -12,7 +12,18 @@ uv sync --extra login --extra pdf
 uv run --extra login --extra pdf playwright install chromium
 ```
 
-For EPUB only with a manually created cookie file, use `uv sync`. Browser login and PDF dependencies are optional. `uv` creates and manages `.venv`; shell activation is unnecessary. The examples below select both extras so that automatic syncing keeps them installed.
+`uv` creates and manages `.venv`; shell activation is unnecessary.
+
+The `--extra` flags enable optional dependency sets declared in `pyproject.toml`. Plain `uv sync` installs the core EPUB exporter. `login` adds Playwright for the browser cookie helper; `pdf` adds WeasyPrint and pypdf for PDF export. Choose the features you need:
+
+| Features | Install command |
+| --- | --- |
+| EPUB with a manually created cookie file | `uv sync` |
+| EPUB with the browser cookie helper | `uv sync --extra login` |
+| EPUB and PDF with a manually created cookie file | `uv sync --extra pdf` |
+| EPUB, PDF and the browser cookie helper | `uv sync --extra login --extra pdf` |
+
+The examples below select both extras. If you chose a smaller setup, use the same selection with `uv run`: for example, `uv run oreilly-kindle download …` for core EPUB, or `uv run --extra login oreilly-kindle login …` for the browser helper. Install Chromium only when using the helper. See [uv's optional dependency documentation](https://docs.astral.sh/uv/concepts/projects/sync/#syncing-optional-dependencies).
 
 The first sync creates `uv.lock`; commit it to keep dependency versions consistent. After that, use `uv sync --locked --extra login --extra pdf` to install without updating the lockfile, and `uv lock --upgrade` when you intentionally want dependency updates. A lockfile is not included yet because the installed `uv` crashes in this development sandbox before dependency resolution.
 
