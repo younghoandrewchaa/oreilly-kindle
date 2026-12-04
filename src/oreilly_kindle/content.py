@@ -88,6 +88,7 @@ class ResourceStore:
         self.client, self.root = client, root
         self.names: dict[str, str] = {}
         self.resources: dict[str, str] = {}
+        self.active: set[str] = set()
 
     def fetch(self, url: str, *, css: bool = False) -> str:
         url, fragment = urldefrag(url)
@@ -96,6 +97,8 @@ class ResourceStore:
             return url + ('#' + fragment if fragment else '')
         if parts.scheme != 'https':
             raise Error('Book references an unsupported resource protocol.')
+        if css and url in self.active:
+            return 'data:text/css,'  # Ignore the import edge closing a cycle.
         if url in self.names:
             return self.names[url] + ('#' + fragment if fragment else '')
         if len(self.names) >= 10000:
@@ -114,12 +117,14 @@ class ResourceStore:
         self.names[url] = name
         self.resources[name] = mime
         if css:
+            self.active.add(url)
             def rewrite(ref):
                 if ref.startswith(('data:', '#')):
                     return ref
                 target = self.fetch(urljoin(url, ref), css=urlsplit(ref).path.lower().endswith('.css'))
-                return posixpath.relpath(target, 'assets')
+                return target if target.startswith('data:') else posixpath.relpath(target, 'assets')
             body = css_transform(body.decode('utf-8-sig'), rewrite).encode('utf-8')
+            self.active.remove(url)
         elif mime == 'image/svg+xml':
             # An SVG is itself a document; localize its image/style dependencies too.
             soup = BeautifulSoup(body, 'xml')
