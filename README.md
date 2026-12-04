@@ -64,4 +64,46 @@ oreilly-kindle download 'https://learning.oreilly.com/library/view/working-effec
 
 A chapter URL exports the whole book. EPUB is the default; use `--format pdf` or `--format both`. Files go into `./books`; choose a directory with `--output ~/Books`. Existing files are protected unless you pass `--overwrite`.
 
-Implementation and verification are in progress; see the approved design and implementation plan under `docs/superpowers/`.
+The approved design and implementation plan are under `docs/superpowers/`.
+
+### PDF support
+
+PDF rendering uses WeasyPrint and native Pango libraries. On macOS, install the native libraries with Homebrew (`brew install pango`) if they are missing. If Python cannot find the libraries on Apple Silicon, start your shell with:
+
+```sh
+export DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib:${DYLD_FALLBACK_LIBRARY_PATH:-}
+```
+
+On Intel Macs the Homebrew library directory is usually `/usr/local/lib`. See [WeasyPrint installation and troubleshooting](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html) for your operating system. EPUB exports do not import or require the PDF renderer.
+
+PDF pages use 157 × 210 mm dimensions, 12 mm margins, 11 pt body text and 8.5 pt code, with searchable text, page numbers, bookmarks and a clickable contents page. This is a reading layout, not a reproduction of the publisher's pagination. Very wide tables/code may still need zoom. EPUB preserves publisher styles and reflows with the reader's font settings.
+
+## Read on Kindle Scribe
+
+Open [Amazon Send to Kindle](https://www.amazon.co.uk/sendtokindle) yourself and upload the generated EPUB or PDF. EPUB is converted for Kindle reading; copying a raw EPUB over USB is not the intended workflow. For PDF annotation, use Send to Kindle and preserve the original/fixed layout when that option is available. Annotation support varies with device and firmware.
+
+Amazon documents [supported document types](https://digprjsurvey.amazon.co.uk/csad/help/node/G5WYD9SAF7PGXRNA) and [Scribe note support](https://digprjsurvey.amazon.co.uk/csad/help/node/TNtSm13k3txFI4EvDV). This tool only creates local files and never accesses your Amazon account.
+
+## Behaviour and troubleshooting
+
+- Progress and errors go to stderr; successful absolute file paths go to stdout. Successful commands exit 0, failures exit 1, and interrupted downloads exit 130.
+- `--format both` downloads chapters/assets once and validates both exports before publishing. Each file is placed atomically. If publication fails after one file is placed, the error lists exactly which file exists.
+- Missing required chapters/images/styles stop the export. Temporary staging files are removed on failures or cancellation. There is no persistent resume cache in this version.
+- Authentication failures or browser-verification pages stop retrieval. Refresh your cookie file; the tool does not infer that a locally decoded token authorizes access.
+- If the login helper says Chromium is missing, run `python -m playwright install chromium` in the same environment. If browser sign-in is rejected, use manual cookie setup instead.
+- Upstream reader endpoints are observed from the reference project, not a supported public export API. A paid subscription does not make this an official O'Reilly download feature. Consult [O'Reilly's terms](https://www.oreilly.com/terms/) and your content licence.
+
+## Development and verification
+
+```sh
+python -m pip install -e '.[login,pdf,dev]'
+python -m unittest discover -s tests -v
+```
+
+Tests use offline book fixtures and cover retrieval ordering/pagination, scoped cookies and redirects, asset/link rewriting, EPUB structure/anchors, PDF text/bookmarks, login cancellation, overwrite handling and staged publication. Fixture PDF pages were rendered with Poppler and visually inspected. External EPUBCheck is not bundled.
+
+**A real authenticated download and on-device Kindle rendering remain unverified.** They require your explicitly supplied session and device. No credentials were read from the reference project during development.
+
+## Credits and licence
+
+MIT. Retrieval and export design informed by [Mosaibah/oreilly-ingest](https://github.com/Mosaibah/oreilly-ingest), itself inspired by [lorenzodifuccia/safaribooks](https://github.com/lorenzodifuccia/safaribooks). The reference project's MIT notice is retained in `LICENSE`. This is a smaller independent implementation without its web server, plugin kernel or AI export formats.
