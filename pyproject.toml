@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "oreilly-kindle"
+version = "0.1.0"
+description = "Personal O'Reilly book exports for offline reading"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = ["beautifulsoup4>=4.13,<5", "lxml>=5,<7", "tinycss2>=1.4,<2", "curl-cffi>=0.13,<0.15"]
+
+[project.optional-dependencies]
+pdf = ["weasyprint>=68,<71", "pypdf>=6,<7"]
+login = ["playwright>=1.58,<2"]
+dev = ["pypdf>=6,<7"]
+
+[project.scripts]
+oreilly-kindle = "oreilly_kindle.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+oreilly_kindle = ["styles/*.css"]
