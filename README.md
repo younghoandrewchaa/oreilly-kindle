@@ -4,24 +4,24 @@ A small terminal tool for exporting individual O'Reilly books to local EPUB or P
 
 ## Install
 
-Python 3.11 or newer:
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and use Python 3.11 or newer. Run these commands from the project directory:
 
 ```sh
 cd /Users/youngho/github/oreilly-kindle
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e '.[login,pdf]'
-python -m playwright install chromium
+uv sync --extra login --extra pdf
+uv run --extra login --extra pdf playwright install chromium
 ```
 
-For EPUB only, use `python -m pip install -e .`. Browser login and PDF dependencies are optional.
+For EPUB only with a manually created cookie file, use `uv sync`. Browser login and PDF dependencies are optional. `uv` creates and manages `.venv`; shell activation is unnecessary. The examples below select both extras so that automatic syncing keeps them installed.
+
+The first sync creates `uv.lock`; commit it to keep dependency versions consistent. After that, use `uv sync --locked --extra login --extra pdf` to install without updating the lockfile, and `uv lock --upgrade` when you intentionally want dependency updates. A lockfile is not included yet because the installed `uv` crashes in this development sandbox before dependency resolution.
 
 ## Create your cookie file
 
 ### Browser helper (recommended)
 
 ```sh
-oreilly-kindle login --cookies ~/.config/oreilly-kindle/cookies.json
+uv run --extra login --extra pdf oreilly-kindle login --cookies ~/.config/oreilly-kindle/cookies.json
 ```
 
 A fresh visible browser opens. Sign in to O'Reilly yourself, including any SSO steps. Return to the terminal and type `save` to export that session. The browser then closes. The helper does not open your existing browser profiles or collect passwords. It saves only cookies applicable to O'Reilly Learning, with owner-only permissions. Press Enter to cancel. To refresh an existing file, add `--overwrite`.
@@ -58,7 +58,7 @@ Do not add placeholder cookies that are absent from your session. Use valid JSON
 ## Download
 
 ```sh
-oreilly-kindle download 'https://learning.oreilly.com/library/view/working-effectively-with/0131177052/pre04.html' \
+uv run --extra login --extra pdf oreilly-kindle download 'https://learning.oreilly.com/library/view/working-effectively-with/0131177052/pre04.html' \
   --cookies ~/.config/oreilly-kindle/cookies.json
 ```
 
@@ -90,14 +90,14 @@ Amazon documents [supported document types](https://digprjsurvey.amazon.co.uk/cs
 - `--format both` downloads chapters/assets once and validates both exports before publishing. Each file is placed atomically. If publication fails after one file is placed, the error lists exactly which file exists.
 - Missing required chapters/images/styles stop the export. Temporary staging files are removed on failures or cancellation. There is no persistent resume cache in this version.
 - Authentication failures or browser-verification pages stop retrieval. Refresh your cookie file; the tool does not infer that a locally decoded token authorizes access.
-- If the login helper says Chromium is missing, run `python -m playwright install chromium` in the same environment. If browser sign-in is rejected, use manual cookie setup instead.
+- If the login helper says Chromium is missing, run `uv run --extra login --extra pdf playwright install chromium` from the project directory. If browser sign-in is rejected, use manual cookie setup instead.
 - Upstream reader endpoints are observed from the reference project, not a supported public export API. A paid subscription does not make this an official O'Reilly download feature. Consult [O'Reilly's terms](https://www.oreilly.com/terms/) and your content licence.
 
 ## Development and verification
 
 ```sh
-python -m pip install -e '.[login,pdf,dev]'
-python -m unittest discover -s tests -v
+uv sync --all-extras
+uv run --all-extras python -m unittest discover -s tests -v
 ```
 
 The 37 tests use offline book fixtures and cover retrieval ordering/pagination, scoped cookies and redirects, asset/link rewriting, EPUB structure/anchors, PDF text/bookmarks, login cancellation, overwrite handling and staged publication. Fixture PDF pages were rendered with Poppler and visually inspected. External EPUBCheck is not bundled. See [verification details](docs/verification.md) for the review results and implementation decisions.

@@ -25,7 +25,7 @@ def create_session():
     try:
         from curl_cffi import requests
     except ImportError:
-        raise Error('Install the package dependencies first: pip install -e .') from None
+        raise Error('Install the package dependencies first: uv sync') from None
     return requests.Session(impersonate='safari17_0', trust_env=False)
 
 

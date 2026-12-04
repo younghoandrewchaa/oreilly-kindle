@@ -17,7 +17,7 @@ def check_pdf_support() -> None:
         import weasyprint
         import pypdf
     except (ImportError, OSError):
-        raise Error('PDF support unavailable. Install pip install -e ".[pdf]" and native Pango libraries; see README.') from None
+        raise Error('PDF support unavailable. Run uv sync --extra pdf and install native Pango libraries; see README.') from None
 
 
 def combined_html(book: PreparedBook) -> str:

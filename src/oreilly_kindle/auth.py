@@ -65,7 +65,7 @@ def browser_driver():
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
-        raise Error('Login helper requires: pip install -e ".[login]"; python -m playwright install chromium') from None
+        raise Error('Login helper requires: uv sync --extra login; uv run --extra login playwright install chromium') from None
     return sync_playwright()
 
 
