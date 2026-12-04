@@ -1,0 +1,100 @@
+import json
+import unittest
+from unittest.mock import patch
+from oreilly_kindle.errors import Error
+from oreilly_kindle.transport import Client
+from oreilly_kindle.source import fetch_book
+
+BASE = 'https://learning.oreilly.com/api/v2'
+
+class Response:
+    def __init__(self, status=200, body=b'ok', headers=None):
+        self.status_code, self.content, self.headers = status, body, headers or {}
+
+class Session:
+    def __init__(self, responses):
+        self.responses = iter(responses)
+        self.calls = []
+    def get(self, url, **kwargs):
+        self.calls.append((url, kwargs))
+        result = next(self.responses)
+        if isinstance(result, Exception):
+            raise result
+        return result
+    def close(self):
+        pass
+
+class TransportTests(unittest.TestCase):
+    def client(self, responses):
+        session = Session(responses)
+        with patch('oreilly_kindle.transport.create_session', return_value=session):
+            client = Client({'orm-jwt': 'SECRET'})
+        return client, session
+
+    @patch('oreilly_kindle.transport.time.sleep')
+    def test_cross_host_redirect_strips_cookies(self, _):
+        client, session = self.client([Response(302, headers={'Location': 'https://cdn.example/image.png'}), Response()])
+        with patch('oreilly_kindle.transport.validate_url', side_effect=lambda url: url):
+            self.assertEqual(client.get_bytes('https://learning.oreilly.com/image'), b'ok')
+        self.assertEqual(session.calls[0][1]['headers']['Cookie'], 'orm-jwt=SECRET')
+        self.assertNotIn('Cookie', session.calls[1][1]['headers'])
+        self.assertFalse(session.calls[0][1]['allow_redirects'])
+
+    @patch('oreilly_kindle.transport.time.sleep')
+    def test_retry_is_bounded_and_auth_errors_hide_tokens(self, _):
+        client, session = self.client([Response(503), Response(429), Response()])
+        with patch('oreilly_kindle.transport.validate_url', side_effect=lambda url: url):
+            self.assertEqual(client.get_bytes('https://learning.oreilly.com/test'), b'ok')
+        self.assertEqual(len(session.calls), 3)
+        self.assertEqual(session.calls[0][1]['timeout'], 30)
+        for status in [401, 403, 500]:
+            client, session = self.client([Response(status)] * 3)
+            with patch('oreilly_kindle.transport.validate_url', side_effect=lambda url: url), self.assertRaises(Error) as result:
+                client.get_bytes('https://learning.oreilly.com/test?token=SECRET')
+            self.assertNotIn('SECRET', str(result.exception))
+        self.assertEqual(len(session.calls), 3)
+
+    def test_unsafe_urls_rejected_before_requests(self):
+        client, session = self.client([])
+        for url in ['http://learning.oreilly.com/foo', 'https://127.0.0.1/foo', 'https://user:SECRET@learning.oreilly.com/', 'file:///etc/passwd']:
+            with self.assertRaises(Error):
+                client.get_bytes(url)
+        self.assertEqual(session.calls, [])
+
+class SourceTests(unittest.TestCase):
+    def fixture(self):
+        def chapter(name):
+            return {'reference_id': 'urn:orm:book:0131177052/-/' + name, 'title': name, 'content_url': 'https://learning.oreilly.com/' + name, 'related_assets': {}}
+        return {
+            BASE + '/epubs/urn:orm:book:0131177052/': {'title':'Working Effectively', 'language':'en', 'spine': BASE + '/spine'},
+            BASE + '/search/?query=0131177052&limit=1': {'results':[{'authors':['Michael Feathers']}]},
+            BASE + '/epub-chapters/?epub_identifier=urn:orm:book:0131177052': {'results':[chapter('ch2.html')], 'next': BASE + '/page2'},
+            BASE + '/page2': {'results':[chapter('ch1.html')]},
+            BASE + '/epubs/urn:orm:book:0131177052/table-of-contents/': [{'title':'Chapter 1', 'reference_id':'urn:orm:book:0131177052/-/ch1.html'}],
+            BASE + '/spine': ['ch1.html', 'ch2.html']
+        }
+
+    def test_pagination_and_spine_order(self):
+        data = self.fixture()
+        class Fake:
+            def get_json(self, url): return data[url]
+        book = fetch_book(Fake(), '0131177052')
+        self.assertEqual([c.filename for c in book.chapters], ['ch1.html', 'ch2.html'])
+        self.assertEqual(book.authors, ['Michael Feathers'])
+
+    def test_toc_fallback_and_cycle_rejection(self):
+        data = self.fixture()
+        data[BASE + '/epubs/urn:orm:book:0131177052/'].pop('spine')
+        class Fake:
+            def get_json(self, url): return data[url]
+        self.assertEqual(fetch_book(Fake(), '0131177052').chapters[0].filename, 'ch1.html')
+        data[BASE + '/page2']['next'] = BASE + '/page2'
+        with self.assertRaises(Error): fetch_book(Fake(), '0131177052')
+
+    def test_missing_chapters_and_unsafe_filenames_fail(self):
+        for chapters in [[], [{'reference_id':'urn:orm:book:0131177052/-/../../secret', 'content_url':'https://learning.oreilly.com/ch1'}]]:
+            data = self.fixture()
+            data[BASE + '/epub-chapters/?epub_identifier=urn:orm:book:0131177052'] = {'results': chapters}
+            class Fake:
+                def get_json(self, url): return data[url]
+            with self.assertRaises(Error): fetch_book(Fake(), '0131177052')

@@ -12,9 +12,9 @@ license = "MIT"
 dependencies = ["beautifulsoup4>=4.13,<5", "lxml>=5,<7", "tinycss2>=1.4,<2", "curl-cffi>=0.13,<0.15"]
 
 [project.optional-dependencies]
-pdf = ["weasyprint>=68,<71", "pypdf>=6,<7"]
+pdf = ["weasyprint>=68,<71", "pypdf>=6,<8"]
 login = ["playwright>=1.58,<2"]
-dev = ["pypdf>=6,<7"]
+dev = ["pypdf>=6,<8"]
 
 [project.scripts]
 oreilly-kindle = "oreilly_kindle.cli:main"
