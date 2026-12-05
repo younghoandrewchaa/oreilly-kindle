@@ -5,7 +5,7 @@ import re
 import tempfile
 from typing import Callable
 
-from .auth import load_cookies
+from .auth import check_session, load_cookies
 from .content import prepare_book
 from .epub import write_epub, validate_epub
 from .errors import Error
@@ -21,6 +21,7 @@ def download(book_id: str, *, cookies_path: Path, output: Path, format: str,
         from .pdf import check_pdf_support
         check_pdf_support()
     cookies = load_cookies(cookies_path.expanduser())
+    check_session(cookies)
     output = output.expanduser().resolve()
     with Client(cookies) as client:
         progress('Reading book metadata…')

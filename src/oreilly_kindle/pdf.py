@@ -49,6 +49,9 @@ def combined_html(book: PreparedBook) -> str:
             if node.get('style'):
                 node['style'] = css_transform(node['style'], lambda ref: target(ref, ch.filename) if ref.startswith('#') else ref)
         head.extend(str(node) for node in soup.head.find_all(['style', 'link']))
+        heading = None if soup.body.find('h1') else soup.body.find(['h2', 'h3', 'h4', 'h5', 'h6'])
+        if heading and ' '.join(heading.get_text().split()) == ' '.join(ch.title.split()):
+            heading.name = 'h1'  # Promote the book's own title heading instead of adding a duplicate.
         body = soup.body.decode_contents()
         if not soup.body.find('h1'):
             body = '<h1>' + html.escape(ch.title) + '</h1>' + body

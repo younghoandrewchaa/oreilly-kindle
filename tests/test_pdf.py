@@ -28,6 +28,21 @@ class PdfTests(unittest.TestCase):
             self.assertTrue(pdf.outline)
             self.assertAlmostEqual(float(pdf.pages[0].mediabox.width),445.039,places=1)
 
+    def test_chapter_heading_matching_title_is_not_duplicated(self):
+        from types import SimpleNamespace
+        from oreilly_kindle.content import LocalChapter, PreparedBook
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            page='<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>t</title></head><body>{}</body></html>'
+            (root/'a.xhtml').write_text(page.format('<div><h2 id="x">Preface</h2><p>Body</p></div>'))
+            (root/'b.xhtml').write_text(page.format('<h2>Series</h2><p>Body</p>'))
+            source=SimpleNamespace(title='Book',authors=[],language='en')
+            book=PreparedBook(source,root,[LocalChapter('a.xhtml','Preface'),LocalChapter('b.xhtml','Half Title')],{},[],None)
+            markup=combined_html(book)
+            self.assertEqual(markup.count('Preface<'),1)
+            self.assertIn('<h1 id="a--x">Preface</h1>',markup)
+            self.assertIn('<h1>Half Title</h1><h2>Series</h2>',markup)
+
     def test_renderer_rejects_network_and_files_outside_book(self):
         from weasyprint.urls import FatalURLFetchingError
         with tempfile.TemporaryDirectory() as tmp:

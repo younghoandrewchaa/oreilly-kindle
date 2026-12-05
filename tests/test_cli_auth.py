@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from oreilly_kindle.auth import load_cookies, save_cookies, select_cookies, login
+from oreilly_kindle.auth import check_session, load_cookies, save_cookies, select_cookies, login
 from oreilly_kindle.cli import main, parse_book_id
 from oreilly_kindle.errors import Error
 
@@ -29,6 +29,20 @@ class AuthTests(unittest.TestCase):
                 self.assertNotIn('sensitive', str(raised.exception))
             path.write_text('{"orm-jwt":"sensitive"}')
             self.assertEqual(load_cookies(path), {'orm-jwt': 'sensitive'})
+
+    def test_expired_session_token_is_rejected_without_secret_leak(self):
+        import base64, time
+        def jwt(exp):
+            payload = base64.urlsafe_b64encode(json.dumps({'exp': exp}).encode()).rstrip(b'=').decode()
+            return 'eyJhbGciOiJIUzI1NiJ9.' + payload + '.sensitive'
+        with self.assertRaises(Error) as raised:
+            check_session({'orm-jwt': jwt(time.time() - 60)})
+        self.assertIn('expired', str(raised.exception))
+        self.assertIn('login', str(raised.exception))
+        self.assertNotIn('sensitive', str(raised.exception))
+        check_session({'orm-jwt': jwt(time.time() + 3600)})
+        check_session({'orm-jwt': 'opaque'})
+        check_session({'_abck': 'x'})
 
     def test_cookie_file_private_and_no_clobber(self):
         with tempfile.TemporaryDirectory() as tmp:

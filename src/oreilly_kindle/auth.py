@@ -1,4 +1,5 @@
 """Explicit session import; no existing browser profile access."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -22,6 +23,19 @@ def load_cookies(path: Path) -> dict[str, str]:
         if not isinstance(value, str) or any(ord(c) < 32 or ord(c) == 127 or c == ';' for c in value):
             raise Error('Cookie file contains an invalid cookie value.')
     return cookies
+
+
+def check_session(cookies: dict[str, str]) -> None:
+    """Refuse an expired orm-jwt: O'Reilly then serves truncated previews with HTTP 200."""
+    token = cookies.get('orm-jwt', '')
+    try:
+        payload = token.split('.')[1]
+        expiry = json.loads(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)))['exp']
+    except (IndexError, ValueError, KeyError, TypeError):
+        return  # Not a decodable JWT; let the server decide.
+    if isinstance(expiry, (int, float)) and expiry <= time.time():
+        raise Error('Your O\'Reilly session has expired; chapters would download as truncated previews. '
+                    'Refresh the cookie file with the login command (add --overwrite) and try again.')
 
 
 def save_cookies(path: Path, cookies: dict[str, str], *, overwrite: bool = False) -> None:
