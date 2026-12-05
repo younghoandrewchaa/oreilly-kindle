@@ -63,6 +63,22 @@ class ContentTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp, self.assertRaises(Error):
                 prepare_book(fixture_book(), client, Path(tmp), lambda _: None)
 
+    def test_empty_stylesheet_is_kept_but_empty_image_stops_export(self):
+        client = FixtureClient()
+        client.data[BASE+'styles/local.css'] = b''
+        book = fixture_book()
+        book.chapters[0].stylesheets.append(BASE+'styles/local.css')
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prepared = prepare_book(book, client, root/'content', lambda _: None)
+            write_epub(prepared, root/'book.epub')
+            validate_epub(root/'book.epub')
+            self.assertIn(BASE+'styles/local.css', client.calls)
+        client = FixtureClient()
+        client.data[BASE+'images/diagram.svg'] = b''
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(Error):
+            prepare_book(fixture_book(), client, Path(tmp), lambda _: None)
+
     def test_relative_footnote_missing_target_fails_validation(self):
         client = FixtureClient()
         client.data[BASE+'one.html'] = b'<html><body><p id="start"><a href="two.html#absent">broken</a></p></body></html>'

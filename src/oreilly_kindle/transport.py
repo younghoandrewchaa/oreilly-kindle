@@ -86,9 +86,8 @@ class Client:
                 raise Error('Session rejected or browser verification required; refresh cookies in a normal browser.')
             if status != 200:
                 raise Error(f'Resource retrieval failed (HTTP {status}).')
+            # Callers decide whether an empty body is acceptable (an empty stylesheet is valid).
             body = response.content
-            if not body:
-                raise Error('Resource response was empty; export stopped.')
             prefix = body[:5000].lower()
             if any(marker in prefix for marker in [b'<title>captcha', b'id="captcha"', b'<title>access denied', b'<title>just a moment', b'name="password"']):
                 raise Error('Browser sign-in or verification required; export stopped.')

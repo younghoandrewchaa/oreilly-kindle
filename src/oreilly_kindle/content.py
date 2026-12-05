@@ -158,7 +158,7 @@ class ResourceStore:
             raise Error('Book resource limit exceeded.')
         self.progress(f'Resource {len(self.names) + 1}…')
         body = self.client.get_bytes(url)
-        if not body:
+        if not body and not css:
             raise Error('A required resource was empty.')
         suffix = Path(unquote(parts.path)).suffix.lower()
         if css:
