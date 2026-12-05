@@ -4,8 +4,6 @@ A small terminal tool for exporting individual O'Reilly books to local EPUB or P
 
 This project is independent and is not affiliated with, endorsed by, or sponsored by O'Reilly Media or Amazon. O'Reilly and Kindle are trademarks of their respective owners.
 
-**O'Reilly's published [Membership Agreement](https://www.oreilly.com/membership-agreement/) prohibits automated retrieval outside the Service's own search and retrieval features, including automated downloads. This tool's download functionality conflicts with that restriction; a paid subscription does not override it.** The MIT licence covers this software, not O'Reilly's content or permission to access the Service. Obtain appropriate permission before using the downloader, and do not redistribute downloaded content. These statements do not establish legal permission to use or distribute the tool.
-
 ## Install
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and use Python 3.11 or newer. Run these commands from the project directory:
