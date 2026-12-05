@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Python 3.11+; new project at `/Users/youngho/github/oreilly-kindle`.
+- Python 3.11+; new project in the `oreilly-kindle` directory.
 - EPUB default; PDF optional; `both` downloads once; whole-book exports only.
 - Preserve leading zeroes in book identifiers; default destination `./books`.
 - Explicit cookie path; no credential discovery, logging, or automatic login.

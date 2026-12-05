@@ -4,7 +4,7 @@ Status: approved by the user on 2026-12-04. Cookie setup documentation and a sma
 
 ## Intent
 
-Build a standalone terminal tool that downloads a book available through the user's paid O'Reilly account and creates local EPUB and/or PDF files for personal reading on a Kindle Scribe. The user chose a smaller new project, using `/Users/youngho/github/oreilly-ingest` as reference, and a terminal interface.
+Build a standalone terminal tool that downloads a book available through the user's paid O'Reilly account and creates local EPUB and/or PDF files for personal reading on a Kindle Scribe. The user chose a smaller new project, using the separate `oreilly-ingest` repository as reference, and a terminal interface.
 
 First acceptance book: `https://learning.oreilly.com/library/view/working-effectively-with/0131177052/pre04.html`. A chapter URL selects the whole book, with identifier `0131177052`.
 

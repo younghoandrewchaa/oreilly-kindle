@@ -65,12 +65,49 @@ class ContentTests(unittest.TestCase):
 
     def test_relative_footnote_missing_target_fails_validation(self):
         client = FixtureClient()
-        client.data[BASE+'one.html'] = b'<html><body><p><a href="two.html#absent">broken</a></p></body></html>'
+        client.data[BASE+'one.html'] = b'<html><body><p id="start"><a href="two.html#absent">broken</a></p></body></html>'
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             prepared=prepare_book(fixture_book(), client, root/'content', lambda _: None)
+            # The validator must still reject broken links introduced after preparation.
+            chapter = root/'content/chapter-0001.xhtml'
+            chapter.write_text(chapter.read_text().replace('href="chapter-0002.xhtml"', 'href="chapter-0002.xhtml#absent"'))
             write_epub(prepared, root/'book.epub')
-            with self.assertRaises(Error): validate_epub(root/'book.epub')
+            with self.assertRaises(Error) as raised:
+                validate_epub(root/'book.epub')
+            self.assertIn('OEBPS/chapter-0001.xhtml', str(raised.exception))
+            self.assertIn('OEBPS/chapter-0002.xhtml#absent', str(raised.exception))
+
+    def test_source_missing_anchor_falls_back_to_chapter_with_warning(self):
+        client = FixtureClient()
+        client.data[BASE+'one.html'] = b'<html><body><p id="start"><a href="two.html#ch13sec1lev1">Section</a><a href="two.html#note">Note</a></p></body></html>'
+        warnings = []
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prepared = prepare_book(fixture_book(), client, root/'content', warnings.append)
+            text = (root/'content/chapter-0001.xhtml').read_text()
+            self.assertIn('href="chapter-0002.xhtml"', text)
+            self.assertIn('href="chapter-0002.xhtml#note"', text)
+            self.assertTrue(any('Warning:' in message and 'ch13sec1lev1' in message and 'two.html' in message for message in warnings))
+            write_epub(prepared, root/'book.epub')
+            validate_epub(root/'book.epub')
+
+    def test_source_missing_toc_anchor_falls_back_to_chapter(self):
+        book = fixture_book()
+        book.toc = [{'title': 'Section', 'reference_id': 'urn:orm:book:0131177052/-/two.html', 'fragment': 'absent'}]
+        with tempfile.TemporaryDirectory() as tmp:
+            prepared = prepare_book(book, FixtureClient(), Path(tmp), lambda _: None)
+            self.assertEqual(prepared.toc[0]['href'], 'chapter-0002.xhtml')
+
+    def test_anchor_lost_during_extraction_still_fails_validation(self):
+        client = FixtureClient()
+        client.data[BASE+'two.html'] = b'<html><body><a id="note"></a><div id="sbo-rt-content"><p>Chapter content</p></div></body></html>'
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prepared = prepare_book(fixture_book(), client, root/'content', lambda _: None)
+            write_epub(prepared, root/'book.epub')
+            with self.assertRaises(Error):
+                validate_epub(root/'book.epub')
 
     def test_css_data_urls_and_font_references_are_preserved_locally(self):
         client = FixtureClient()

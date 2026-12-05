@@ -99,7 +99,10 @@ def validate_epub(path: Path) -> None:
                 if parts.fragment and target in trees:
                     found = any(e.get('id') == unquote(parts.fragment) or e.get('{http://www.w3.org/XML/1998/namespace}id') == unquote(parts.fragment) for e in trees[target].iter())
                     if not found:
-                        raise Error('EPUB references a missing chapter anchor.')
+                        raise Error(
+                            f'EPUB references a missing chapter anchor: '
+                            f'{document!r} links to {target + "#" + unquote(parts.fragment)!r}.'
+                        )
                 return ref
             for item in items:
                 check(item.attrib['href'], 'OEBPS/content.opf')

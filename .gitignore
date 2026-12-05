@@ -7,3 +7,7 @@ books/
 cookies*.json
 .superpowers/
 .worktrees/
+.DS_Store
+.env*
+*.epub
+*.pdf

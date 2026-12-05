@@ -32,3 +32,12 @@ Verified on 2026-12-04 with Python 3.14.2 on macOS.
 3. Check the generated book's reading order, figures and representative code, then send it to the Scribe using Amazon's documented workflow.
 
 Do not send the cookie file to the agent or put it into version control. A local path is sufficient for an explicitly authorized live run in a later session.
+
+
+## Missing source anchors (2026-12-05)
+
+The user's diagnostic for book `0131177052` confirmed two links in `ch11.html` to `ch13.html#ch13sec1lev1`, with that target absent from the original `ch13.html`. The nearby-target report contained only `ch13`; the exporter had not removed the requested target.
+
+Chapter and contents links to targets absent from source now fall back to the chapter start with a warning. Source IDs are collected before extraction, so valid targets lost during extraction still fail validation. Missing resources and chapters remain fatal. The EPUB validator also reports the source document and exact missing target.
+
+Verification: 42 offline tests pass, including fallback warnings, valid-link preservation, contents fallback, extraction-loss rejection and strict EPUB validation. Live reproduction from this environment remains blocked by network restrictions; the source evidence came from the user's diagnostic output.

@@ -245,6 +245,7 @@ def prepare_book(book: Book, client, root: Path, progress: Callable[[str], None]
     local = [LocalChapter(f'chapter-{i:04d}.xhtml', ch.title) for i, ch in enumerate(book.chapters, 1)]
     by_filename = {ch.filename: entry.filename for ch, entry in zip(book.chapters, local)}
     by_url = {urldefrag(ch.url)[0]: entry.filename for ch, entry in zip(book.chapters, local)}
+    source_anchors = {}
 
     def chapter_link(ref: str, chapter=None) -> str | None:
         parts = urlsplit(ref)
@@ -270,6 +271,12 @@ def prepare_book(book: Book, client, root: Path, progress: Callable[[str], None]
         if not raw:
             raise Error('A required chapter was empty.')
         soup = parse_chapter_html(raw)
+        # Record source targets before extraction so lost targets remain validation errors.
+        source_anchors[entry.filename] = {
+            value for node in soup.find_all(True)
+            for value in (node.get('id'), node.get('xml:id'), node.get('name') if node.name == 'a' else None)
+            if value
+        }
         container = soup.find(id='sbo-rt-content') or soup.body
         if not container or not (container.get_text(strip=True) or container.find(['img', 'svg'])):
             raise Error('A chapter had no readable content.')
@@ -360,6 +367,36 @@ def prepare_book(book: Book, client, root: Path, progress: Callable[[str], None]
         body = container.decode_contents(formatter='minimal') if container.name == 'body' else container.decode(formatter='minimal')
         (root / entry.filename).write_text(xhtml(entry.title, body, head, book.language), encoding='utf-8')
 
+    source_names = {entry.filename: ch.filename for ch, entry in zip(book.chapters, local)}
+    warned = set()
+
+    def source_link_fallback(ref, document):
+        parts = urlsplit(ref)
+        if parts.scheme or parts.netloc or not parts.fragment:
+            return ref
+        target = parts.path or document
+        fragment = unquote(parts.fragment)
+        if target not in source_anchors or fragment in source_anchors[target]:
+            return ref
+        key = (document, target, fragment)
+        if key not in warned:
+            warned.add(key)
+            progress(f'Warning: {source_names.get(document, document)!r} links to missing source anchor '
+                     f'{source_names[target] + "#" + fragment!r}; using the chapter start.')
+        return parts._replace(fragment='').geturl() or target
+
+    for entry in local:
+        path = root / entry.filename
+        soup = BeautifulSoup(path.read_text(encoding='utf-8'), 'xml')
+        changed = False
+        for node in soup.find_all(['a', 'area'], href=True):
+            ref = source_link_fallback(node['href'], entry.filename)
+            if ref != node['href']:
+                node['href'] = ref
+                changed = True
+        if changed:
+            path.write_text(str(soup), encoding='utf-8')
+
     def navigation(items):
         result = []
         for item in items:
@@ -370,6 +407,8 @@ def prepare_book(book: Book, client, root: Path, progress: Callable[[str], None]
             children = navigation(item.get('children', []))
             if ref and not target:
                 raise Error('Table of contents points to a missing chapter.')
+            if target:
+                target = source_link_fallback(target, 'Table of contents')
             result.append({'title': item.get('title') or 'Contents', 'href': target, 'children': children})
         return result
     toc = navigation(book.toc) if book.toc else [{'title': c.title, 'href': c.filename, 'children': []} for c in local]
