@@ -239,6 +239,18 @@ def parse_chapter_html(raw: bytes) -> BeautifulSoup:
     return BeautifulSoup(ET.tostring(tree, encoding='utf-8'), 'xml')
 
 
+def cover_page_image(root: Path, filename: str) -> str | None:
+    """The raster image of a chapter that is a picture with little or no text, such as a cover page."""
+    soup = BeautifulSoup((root / filename).read_text(encoding='utf-8'), 'xml')
+    images = soup.body.find_all('img') if soup.body else []
+    if len(images) != 1 or len(soup.body.get_text(strip=True)) > 100:
+        return None
+    name = posixpath.normpath(posixpath.join(posixpath.dirname(filename), unquote(urldefrag(images[0].get('src', ''))[0])))
+    if not name.startswith('assets/') or not (root / name).is_file() or not mimetypes.guess_type(name)[0] in {'image/jpeg', 'image/png', 'image/gif'}:
+        return None
+    return name
+
+
 def prepare_book(book: Book, client, root: Path, progress: Callable[[str], None]) -> PreparedBook:
     root.mkdir(parents=True, exist_ok=True)
     store = ResourceStore(client, root, progress)
@@ -413,4 +425,9 @@ def prepare_book(book: Book, client, root: Path, progress: Callable[[str], None]
         return result
     toc = navigation(book.toc) if book.toc else [{'title': c.title, 'href': c.filename, 'children': []} for c in local]
     cover = store.fetch(urljoin('https://learning.oreilly.com/', book.cover_url)) if book.cover_url else None
+    # Search supplies only a small thumbnail; a book's own cover page usually holds a sharper image,
+    # which Kindle needs for its lock screen.
+    page = cover_page_image(root, local[0].filename) if local else None
+    if page and (not cover or (root / page).stat().st_size > (root / cover).stat().st_size):
+        cover = page
     return PreparedBook(book, root, local, store.resources, toc, cover)

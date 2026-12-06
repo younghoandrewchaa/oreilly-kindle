@@ -79,6 +79,25 @@ class ContentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(Error):
             prepare_book(fixture_book(), client, Path(tmp), lambda _: None)
 
+    def test_sharper_cover_page_image_replaces_thumbnail_cover(self):
+        def book_with_cover_page(page_image):
+            client = FixtureClient()
+            client.data[BASE+'cover.html'] = f'<html><body><div><img src="images/{page_image}.jpg" alt="Cover"/></div></body></html>'.encode()
+            client.data[BASE+'images/big.jpg'] = b'\xff\xd8\xff' + b'b' * 5000
+            client.data[BASE+'images/thumb.jpg'] = b'\xff\xd8\xff' + b't' * 100
+            book = fixture_book()
+            book.cover_url = BASE+'images/thumb.jpg'
+            book.chapters.insert(0, Chapter('cover.html', 'Cover', BASE+'cover.html'))
+            return book, client
+        for page_image, expected in [('big', b'b'), ('thumb', b't')]:
+            book, client = book_with_cover_page(page_image)
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                prepared = prepare_book(book, client, root/'content', lambda _: None)
+                self.assertEqual((root/'content'/prepared.cover).read_bytes()[3:4], expected)
+                write_epub(prepared, root/'book.epub')
+                validate_epub(root/'book.epub')
+
     def test_relative_footnote_missing_target_fails_validation(self):
         client = FixtureClient()
         client.data[BASE+'one.html'] = b'<html><body><p id="start"><a href="two.html#absent">broken</a></p></body></html>'
