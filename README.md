@@ -74,6 +74,7 @@ Amazon documents [supported document types](https://digprjsurvey.amazon.co.uk/cs
 
 - Progress and errors go to stderr; successful absolute file paths go to stdout. Successful commands exit 0, failures exit 1, and interrupted downloads exit 130.
 - `--format both` downloads chapters/assets once and validates both exports before publishing. Each file is placed atomically. If publication fails after one file is placed, the error lists exactly which file exists.
+- Some books, such as Pragmatic Bookshelf titles, include blank files that only mark the end of a part. These are left out with a progress note, and links to them go to the next chapter. Any other chapter without readable content stops the export.
 - Missing required chapters/images/styles stop the export. Temporary staging files are removed on failures or cancellation. There is no persistent resume cache in this version.
 - Authentication failures or browser-verification pages stop retrieval. Copy a fresh `orm-jwt` value; the tool does not infer that a locally decoded token authorizes access.
 - If a chapter or contents link names an anchor absent from the original source HTML, the exporter warns and links to the target chapter start instead. Valid section links are preserved. Anchors lost during extraction, missing chapters and missing resources still fail validation.
@@ -94,7 +95,7 @@ uv sync --all-extras
 uv run --all-extras python -m unittest discover -s tests -v
 ```
 
-The 44 tests use offline book fixtures and cover retrieval ordering/pagination, session token validation and redirects, asset/link rewriting, EPUB structure/anchors, PDF text/bookmarks, interactive prompts, overwrite handling and staged publication. Fixture PDF pages were rendered with Poppler and visually inspected. External EPUBCheck is not bundled. See [verification details](docs/verification.md) for the review results and implementation decisions.
+The 45 tests use offline book fixtures and cover retrieval ordering/pagination, session token validation and redirects, asset/link rewriting, EPUB structure/anchors, PDF text/bookmarks, interactive prompts, overwrite handling and staged publication. Fixture PDF pages were rendered with Poppler and visually inspected. External EPUBCheck is not bundled. See [verification details](docs/verification.md) for the review results and implementation decisions.
 
 **A real authenticated download and on-device Kindle rendering remain unverified.** They require your explicitly supplied session and device. No credentials were read from the reference project during development.
 

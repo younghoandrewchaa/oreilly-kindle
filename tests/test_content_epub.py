@@ -63,6 +63,30 @@ class ContentTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp, self.assertRaises(Error):
                 prepare_book(fixture_book(), client, Path(tmp), lambda _: None)
 
+    def test_blank_chunk_is_left_out_and_links_go_to_next_chapter(self):
+        # Pragmatic Bookshelf books split parts into files; a part's tail can be an empty marker file.
+        blank = b'<div id="sbo-rt-content"><br class="pp-chunk end-of-part">\n\n\n</div>'
+        client = FixtureClient()
+        client.data[BASE + 'blank.html'] = blank
+        book = fixture_book()
+        book.chapters.insert(1, Chapter('blank.html', 'End of part one', BASE + 'blank.html'))
+        book.toc.append({'title': 'End of part one', 'reference_id': 'urn:orm:book:0131177052/-/blank.html'})
+        messages = []
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prepared = prepare_book(book, client, root / 'content', messages.append)
+            self.assertEqual([c.filename for c in prepared.chapters], ['chapter-0001.xhtml', 'chapter-0003.xhtml'])
+            self.assertEqual(prepared.toc[-1]['href'], 'chapter-0003.xhtml')
+            self.assertTrue(any('blank.html' in m for m in messages))
+            write_epub(prepared, root / 'book.epub')
+            validate_epub(root / 'book.epub')
+        for raw in [b'<div id="sbo-rt-content"></div>', b'<html><body><br/></body></html>',
+                    b'<div id="sbo-rt-content"><p></p></div>']:
+            client = FixtureClient()
+            client.data[BASE + 'one.html'] = raw
+            with tempfile.TemporaryDirectory() as tmp, self.assertRaises(Error):
+                prepare_book(fixture_book(), client, Path(tmp), lambda _: None)
+
     def test_empty_stylesheet_is_kept_but_empty_image_stops_export(self):
         client = FixtureClient()
         client.data[BASE+'styles/local.css'] = b''

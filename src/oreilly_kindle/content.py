@@ -251,6 +251,14 @@ def cover_page_image(root: Path, filename: str) -> str | None:
     return name
 
 
+def is_blank_chunk(container) -> bool:
+    """A served content wrapper holding only line-break markers, as when a publisher splits a part's tail into its own file."""
+    if container is None or container.get('id') != 'sbo-rt-content' or container.get_text(strip=True):
+        return False
+    markers = container.find_all(True)
+    return bool(markers) and all(node.name == 'br' for node in markers)
+
+
 def prepare_book(book: Book, client, root: Path, progress: Callable[[str], None]) -> PreparedBook:
     root.mkdir(parents=True, exist_ok=True)
     store = ResourceStore(client, root, progress)
@@ -258,6 +266,7 @@ def prepare_book(book: Book, client, root: Path, progress: Callable[[str], None]
     by_filename = {ch.filename: entry.filename for ch, entry in zip(book.chapters, local)}
     by_url = {urldefrag(ch.url)[0]: entry.filename for ch, entry in zip(book.chapters, local)}
     source_anchors = {}
+    blank = set()
 
     def chapter_link(ref: str, chapter=None) -> str | None:
         parts = urlsplit(ref)
@@ -290,6 +299,10 @@ def prepare_book(book: Book, client, root: Path, progress: Callable[[str], None]
             if value
         }
         container = soup.find(id='sbo-rt-content') or soup.body
+        if is_blank_chunk(container):
+            progress(f'Skipping {ch.filename!r}: the book serves it as an empty page.')
+            blank.add(entry.filename)
+            continue
         if not container or not (container.get_text(strip=True) or container.find(['img', 'svg'])):
             raise Error('A chapter had no readable content.')
         if container.name == 'body':
@@ -379,11 +392,20 @@ def prepare_book(book: Book, client, root: Path, progress: Callable[[str], None]
         body = container.decode_contents(formatter='minimal') if container.name == 'body' else container.decode(formatter='minimal')
         (root / entry.filename).write_text(xhtml(entry.title, body, head, book.language), encoding='utf-8')
 
-    source_names = {entry.filename: ch.filename for ch, entry in zip(book.chapters, local)}
-    warned = set()
+    kept = [entry for entry in local if entry.filename not in blank]
+    if not kept:
+        raise Error('A chapter had no readable content.')
+    # Links to a left-out page go to the next chapter, or the previous one at the end of the book.
+    replacement = {}
+    for index, entry in enumerate(local):
+        if entry.filename in blank:
+            following = [e for e in local[index + 1:] if e.filename not in blank]
+            replacement[entry.filename] = (following or [e for e in local[:index] if e.filename not in blank][-1:])[0].filename
 
     def source_link_fallback(ref, document):
         parts = urlsplit(ref)
+        if not parts.scheme and not parts.netloc and parts.path in replacement:
+            return replacement[parts.path]
         if parts.scheme or parts.netloc or not parts.fragment:
             return ref
         target = parts.path or document
@@ -397,7 +419,10 @@ def prepare_book(book: Book, client, root: Path, progress: Callable[[str], None]
                      f'{source_names[target] + "#" + fragment!r}; using the chapter start.')
         return parts._replace(fragment='').geturl() or target
 
-    for entry in local:
+    source_names = {entry.filename: ch.filename for ch, entry in zip(book.chapters, local)}
+    warned = set()
+
+    for entry in kept:
         path = root / entry.filename
         soup = BeautifulSoup(path.read_text(encoding='utf-8'), 'xml')
         changed = False
@@ -423,11 +448,11 @@ def prepare_book(book: Book, client, root: Path, progress: Callable[[str], None]
                 target = source_link_fallback(target, 'Table of contents')
             result.append({'title': item.get('title') or 'Contents', 'href': target, 'children': children})
         return result
-    toc = navigation(book.toc) if book.toc else [{'title': c.title, 'href': c.filename, 'children': []} for c in local]
+    toc = navigation(book.toc) if book.toc else [{'title': c.title, 'href': c.filename, 'children': []} for c in kept]
     cover = store.fetch(urljoin('https://learning.oreilly.com/', book.cover_url)) if book.cover_url else None
     # Search supplies only a small thumbnail; a book's own cover page usually holds a sharper image,
     # which Kindle needs for its lock screen.
-    page = cover_page_image(root, local[0].filename) if local else None
+    page = cover_page_image(root, kept[0].filename)
     if page and (not cover or (root / page).stat().st_size > (root / cover).stat().st_size):
         cover = page
-    return PreparedBook(book, root, local, store.resources, toc, cover)
+    return PreparedBook(book, root, kept, store.resources, toc, cover)
