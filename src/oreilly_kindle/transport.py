@@ -80,10 +80,10 @@ class Client:
                     raise Error('Resource redirect is missing its destination.')
                 current = urljoin(current, location)
                 if any(part in urlsplit(current).path.lower() for part in ['/login', '/signin']):
-                    raise Error('Session rejected; refresh cookies using login --overwrite.')
+                    raise Error('Session rejected; copy a fresh orm-jwt value and pass it with --jwt.')
                 continue
             if status in {401, 403}:
-                raise Error('Session rejected or browser verification required; refresh cookies in a normal browser.')
+                raise Error('Session rejected or browser verification required; copy a fresh orm-jwt value from a normal browser.')
             if status != 200:
                 raise Error(f'Resource retrieval failed (HTTP {status}).')
             # Callers decide whether an empty body is acceptable (an empty stylesheet is valid).

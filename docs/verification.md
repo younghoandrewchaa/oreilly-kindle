@@ -27,11 +27,11 @@ Verified on 2026-12-04 with Python 3.14.2 on macOS.
 
 ## Checks that need the user's account/device
 
-1. Install the helper browser and run `oreilly-kindle login --cookies PATH`; sign in directly and type `save` in the terminal.
-2. Export the acceptance book with `--format both`.
+1. Copy the `orm-jwt` cookie value from a signed-in browser.
+2. Export the acceptance book with `--format both --jwt VALUE`.
 3. Check the generated book's reading order, figures and representative code, then send it to the Scribe using Amazon's documented workflow.
 
-Do not send the cookie file to the agent or put it into version control. A local path is sufficient for an explicitly authorized live run in a later session.
+Do not send the token to the agent or put it into version control.
 
 
 ## Missing source anchors (2026-12-05)

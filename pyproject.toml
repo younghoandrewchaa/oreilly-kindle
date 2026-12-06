@@ -13,7 +13,6 @@ dependencies = ["beautifulsoup4>=4.13,<5", "lxml>=5,<7", "tinycss2>=1.4,<2", "ti
 
 [project.optional-dependencies]
 pdf = ["weasyprint>=70,<71", "pypdf>=6,<8"]
-login = ["playwright>=1.58,<2"]
 dev = ["pypdf>=6,<8"]
 
 [project.scripts]

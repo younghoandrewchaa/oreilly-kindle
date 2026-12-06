@@ -10,72 +10,45 @@ Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and use Py
 
 ```sh
 cd oreilly-kindle
-uv sync --extra login --extra pdf
-uv run --extra login --extra pdf playwright install chromium
+uv sync --extra pdf
 ```
 
 `uv` creates and manages `.venv`; shell activation is unnecessary.
 
-The `--extra` flags enable optional dependency sets declared in `pyproject.toml`. Plain `uv sync` installs the core EPUB exporter. `login` adds Playwright for the browser cookie helper; `pdf` adds WeasyPrint and pypdf for PDF export. Choose the features you need:
+Plain `uv sync` installs the core EPUB exporter. The `pdf` extra, declared in `pyproject.toml`, adds WeasyPrint and pypdf for PDF export. If you only need EPUB, use `uv sync` and `uv run oreilly-kindle download …`. See [uv's optional dependency documentation](https://docs.astral.sh/uv/concepts/projects/sync/#syncing-optional-dependencies).
 
-| Features | Install command |
-| --- | --- |
-| EPUB with a manually created cookie file | `uv sync` |
-| EPUB with the browser cookie helper | `uv sync --extra login` |
-| EPUB and PDF with a manually created cookie file | `uv sync --extra pdf` |
-| EPUB, PDF and the browser cookie helper | `uv sync --extra login --extra pdf` |
+The repository includes `uv.lock` to keep dependency versions consistent. Use `uv sync --locked --extra pdf` to install without updating the lockfile. Use `uv lock --upgrade` when you intentionally want dependency updates, then review and commit the changed lockfile.
 
-The examples below select both extras. If you chose a smaller setup, use the same selection with `uv run`: for example, `uv run oreilly-kindle download …` for core EPUB, or `uv run --extra login oreilly-kindle login …` for the browser helper. Install Chromium only when using the helper. See [uv's optional dependency documentation](https://docs.astral.sh/uv/concepts/projects/sync/#syncing-optional-dependencies).
+## Get your session token
 
-The repository includes `uv.lock` to keep dependency versions consistent. Use `uv sync --locked --extra login --extra pdf` to install without updating the lockfile. Use `uv lock --upgrade` when you intentionally want dependency updates, then review and commit the changed lockfile.
-
-## Create your cookie file
-
-### Browser helper (recommended)
-
-```sh
-uv run --extra login --extra pdf oreilly-kindle login --cookies ~/.config/oreilly-kindle/cookies.json
-```
-
-A fresh visible browser opens. Sign in to O'Reilly yourself, including any SSO steps. Return to the terminal and type `save` to export that session. The browser then closes. The helper does not open your existing browser profiles or collect passwords. It saves only cookies applicable to O'Reilly Learning, with owner-only permissions. Press Enter to cancel. To refresh an existing file, add `--overwrite`.
-
-If sign-in is blocked in the helper browser, use the manual steps below. The helper does not automate challenges.
-
-### Manual method
+The tool authenticates with a single cookie, `orm-jwt`. You supply only its value, either at the prompt or with `--jwt`; the tool sends it as `orm-jwt`.
 
 1. Sign in to `https://learning.oreilly.com/` in your usual browser and open a book.
 2. Open Developer Tools. In Chrome/Edge use **Application → Storage → Cookies → https://learning.oreilly.com**. In Firefox use **Storage → Cookies**.
-3. Copy the applicable cookie **names and values** into a JSON object. Include `orm-jwt` and applicable browser-management cookies such as `_abck` and `bm_*` if present. JavaScript's `document.cookie` omits HttpOnly cookies, so use the developer-tools cookie table.
-4. Create a private file, for example:
+3. Copy the **value** of the `orm-jwt` cookie. It is HttpOnly, so `document.cookie` will not show it; use the developer-tools cookie table.
 
-```sh
-mkdir -p ~/.config/oreilly-kindle
-umask 077
-${EDITOR:-vi} ~/.config/oreilly-kindle/cookies.json
-chmod 600 ~/.config/oreilly-kindle/cookies.json
-```
-
-Use this structure, replacing placeholders with your own values:
-
-```json
-{
-  "orm-jwt": "YOUR_SESSION_VALUE",
-  "_abck": "YOUR_COOKIE_VALUE"
-}
-```
-
-Do not add placeholder cookies that are absent from your session. Use valid JSON: quoted names/values, no comments or trailing commas. A name/value cookie file from `oreilly-ingest` is also accepted when passed explicitly.
-
-**Cookies grant access to your account.** Keep the file private; do not paste it into chat, commit it, or share it. Session tokens expire; repeat login or manual export if retrieval rejects the session. This repository ignores `cookies*.json`, but keep credentials outside the repository regardless.
+**The token grants access to your account.** Do not paste it into chat, commit it, or share it. A value passed with `--jwt` is visible in your shell history and to other local users through the process list; leave `--jwt` out to be asked for it instead. Session tokens expire; copy a fresh value if the tool reports an expired or rejected session.
 
 ## Download
 
-```sh
-uv run --extra login --extra pdf oreilly-kindle download 'https://learning.oreilly.com/library/view/working-effectively-with/0131177052/pre04.html' \
-  --cookies ~/.config/oreilly-kindle/cookies.json
+Run the command without a book or token, and it asks for each in turn:
+
+```console
+$ uv run oreilly-kindle download
+Book or chapter URL: https://learning.oreilly.com/library/view/working-effectively-with/0131177052/pre04.html
+orm-jwt cookie value (input hidden):
 ```
 
-A chapter URL exports the whole book. EPUB is the default; use `--format pdf` or `--format both`. Files go into `./books`; choose a directory with `--output ~/Books`. Existing files are protected unless you pass `--overwrite`.
+The link is checked before the token is requested. The token is not shown as you paste it and stays out of your shell history. Press Ctrl-D at either prompt to cancel.
+
+For scripts, give both on the command line instead; the tool asks only for whichever is missing, and never prompts when input is not a terminal:
+
+```sh
+uv run --extra pdf oreilly-kindle download 'https://learning.oreilly.com/library/view/working-effectively-with/0131177052/pre04.html' \
+  --jwt 'YOUR_ORM_JWT_VALUE' --format both
+```
+
+A chapter URL exports the whole book. EPUB is the default; use `--format pdf` or `--format both`. Files go into `./books`; choose a directory with `--output ~/Books`. Each file is named after the book title, for example `Working Effectively with Legacy Code.epub`. Existing files, including another book with the same title, are protected unless you pass `--overwrite`.
 
 The approved design and implementation plan are under `docs/superpowers/`.
 
@@ -102,14 +75,13 @@ Amazon documents [supported document types](https://digprjsurvey.amazon.co.uk/cs
 - Progress and errors go to stderr; successful absolute file paths go to stdout. Successful commands exit 0, failures exit 1, and interrupted downloads exit 130.
 - `--format both` downloads chapters/assets once and validates both exports before publishing. Each file is placed atomically. If publication fails after one file is placed, the error lists exactly which file exists.
 - Missing required chapters/images/styles stop the export. Temporary staging files are removed on failures or cancellation. There is no persistent resume cache in this version.
-- Authentication failures or browser-verification pages stop retrieval. Refresh your cookie file; the tool does not infer that a locally decoded token authorizes access.
-- If the login helper says Chromium is missing, run `uv run --extra login --extra pdf playwright install chromium` from the project directory. If browser sign-in is rejected, use manual cookie setup instead.
+- Authentication failures or browser-verification pages stop retrieval. Copy a fresh `orm-jwt` value; the tool does not infer that a locally decoded token authorizes access.
 - If a chapter or contents link names an anchor absent from the original source HTML, the exporter warns and links to the target chapter start instead. Valid section links are preserved. Anchors lost during extraction, missing chapters and missing resources still fail validation.
-- For a missing-anchor error, the diagnostic below checks the source link and target chapter without exporting the whole book. It prints filenames, matching links and nearby anchor IDs; it does not print cookies or chapter text. Set the chapter numbers to those in the error's `chapter-NNNN.xhtml` filenames:
+- For a missing-anchor error, the diagnostic below (which takes the token only through `--jwt`) checks the source link and target chapter without exporting the whole book. It prints filenames, matching links and nearby anchor IDs; it does not print the token or chapter text. Set the chapter numbers to those in the error's `chapter-NNNN.xhtml` filenames:
 
   ```sh
-  uv run --extra login --extra pdf python -m oreilly_kindle.anchor_diagnostic \
-    --cookies ~/.config/oreilly-kindle/cookies.json \
+  uv run python -m oreilly_kindle.anchor_diagnostic \
+    --jwt 'YOUR_ORM_JWT_VALUE' \
     --book 0131177052 --source-chapter 22 --target-chapter 24 --anchor ch13sec1lev1
   ```
 
@@ -122,7 +94,7 @@ uv sync --all-extras
 uv run --all-extras python -m unittest discover -s tests -v
 ```
 
-The 42 tests use offline book fixtures and cover retrieval ordering/pagination, scoped cookies and redirects, asset/link rewriting, EPUB structure/anchors, PDF text/bookmarks, login cancellation, overwrite handling and staged publication. Fixture PDF pages were rendered with Poppler and visually inspected. External EPUBCheck is not bundled. See [verification details](docs/verification.md) for the review results and implementation decisions.
+The 44 tests use offline book fixtures and cover retrieval ordering/pagination, session token validation and redirects, asset/link rewriting, EPUB structure/anchors, PDF text/bookmarks, interactive prompts, overwrite handling and staged publication. Fixture PDF pages were rendered with Poppler and visually inspected. External EPUBCheck is not bundled. See [verification details](docs/verification.md) for the review results and implementation decisions.
 
 **A real authenticated download and on-device Kindle rendering remain unverified.** They require your explicitly supplied session and device. No credentials were read from the reference project during development.
 

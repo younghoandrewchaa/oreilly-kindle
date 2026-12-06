@@ -30,9 +30,7 @@ class OfflineClient(FixtureClient):
 
 class DownloadTests(unittest.TestCase):
     def run_download(self, root, **overrides):
-        cookies=root/'session.json'
-        cookies.write_text('{"orm-jwt":"SECRET"}')
-        args=dict(cookies_path=cookies,output=root/'Books with spaces',format='epub',overwrite=False,progress=lambda _:None)
+        args=dict(jwt='SECRET',output=root/'Books with spaces',format='epub',overwrite=False,progress=lambda _:None)
         args.update(overrides)
         return download('0131177052',**args)
 
@@ -43,6 +41,7 @@ class DownloadTests(unittest.TestCase):
             with patch('oreilly_kindle.download.Client',return_value=client):
                 paths=self.run_download(root,format='both')
             self.assertEqual([p.suffix for p in paths],['.epub','.pdf'])
+            self.assertEqual([p.name for p in paths],['Working Effectively.epub','Working Effectively.pdf'])
             self.assertTrue(all(p.is_absolute() and p.is_file() for p in paths))
             self.assertEqual(client.calls.count(BASE+'one.html'),1)
             before=paths[0].read_bytes()
@@ -86,8 +85,8 @@ class DownloadTests(unittest.TestCase):
 
     def test_cli_default_success_and_error_exit_codes(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root=Path(tmp); cookies=root/'session.json'; cookies.write_text('{"orm-jwt":"SECRET"}')
-            args=['download','0131177052','--cookies',str(cookies),'--output',str(root/'Books')]
+            root=Path(tmp)
+            args=['download','0131177052','--jwt','SECRET','--output',str(root/'Books')]
             stdout,stderr=io.StringIO(),io.StringIO()
             with patch('oreilly_kindle.download.Client',OfflineClient), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
                 self.assertEqual(main(args),0)

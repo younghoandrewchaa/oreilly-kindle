@@ -100,9 +100,9 @@ class ReviewRegressions(unittest.TestCase):
             if path.name=='book.epub': raise OSError('cannot unlink stage')
             return original(path,*args,**kwargs)
         with tempfile.TemporaryDirectory() as tmp:
-            root=Path(tmp);cookies=root/'session.json';cookies.write_text('{"orm-jwt":"dummy"}')
+            root=Path(tmp)
             with patch('oreilly_kindle.download.Client',OfflineClient),patch.object(Path,'unlink',fail_book_unlink):
-                paths=download('0131177052',cookies_path=cookies,output=root/'out',format='epub',overwrite=False,progress=lambda _:None)
+                paths=download('0131177052',jwt='dummy',output=root/'out',format='epub',overwrite=False,progress=lambda _:None)
             self.assertEqual(len(paths),1)
             self.assertTrue(paths[0].is_file())
 

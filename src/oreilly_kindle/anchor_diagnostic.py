@@ -1,11 +1,10 @@
 """Inspect a failing book anchor without exporting content or credentials."""
 import argparse
 import json
-from pathlib import Path
 import re
 from urllib.parse import unquote, urlsplit
 
-from .auth import load_cookies
+from .auth import session_cookies
 from .content import parse_chapter_html
 from .errors import Error
 from .source import fetch_book
@@ -41,14 +40,14 @@ def inspect_anchor(raw: bytes, anchor: str) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--cookies', type=Path, required=True)
+    parser.add_argument('--jwt', required=True)
     parser.add_argument('--book', default='0131177052')
     parser.add_argument('--source-chapter', type=int, default=22)
     parser.add_argument('--target-chapter', type=int, default=24)
     parser.add_argument('--anchor', default='ch13sec1lev1')
     args = parser.parse_args()
     try:
-        with Client(load_cookies(args.cookies.expanduser())) as client:
+        with Client(session_cookies(args.jwt)) as client:
             book = fetch_book(client, args.book)
             if not all(1 <= number <= len(book.chapters) for number in (args.source_chapter, args.target_chapter)):
                 raise Error('Chapter number is outside this book.')

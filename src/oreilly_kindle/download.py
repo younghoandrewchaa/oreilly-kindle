@@ -5,7 +5,7 @@ import re
 import tempfile
 from typing import Callable
 
-from .auth import check_session, load_cookies
+from .auth import check_session, session_cookies
 from .content import prepare_book
 from .epub import write_epub, validate_epub
 from .errors import Error
@@ -13,14 +13,14 @@ from .source import fetch_book
 from .transport import Client
 
 
-def download(book_id: str, *, cookies_path: Path, output: Path, format: str,
+def download(book_id: str, *, jwt: str, output: Path, format: str,
              overwrite: bool, progress: Callable[[str], None]) -> list[Path]:
     if format not in {'epub', 'pdf', 'both'}:
         raise Error('Choose epub, pdf or both.')
     if format in {'pdf', 'both'}:
         from .pdf import check_pdf_support
         check_pdf_support()
-    cookies = load_cookies(cookies_path.expanduser())
+    cookies = session_cookies(jwt)
     check_session(cookies)
     output = output.expanduser().resolve()
     with Client(cookies) as client:
@@ -31,7 +31,6 @@ def download(book_id: str, *, cookies_path: Path, output: Path, format: str,
             raise Error('Unexpected reader metadata structure; upstream endpoints may have changed.') from None
         progress(book.title)
         stem = re.sub(r'[^\w .-]', '_', book.title, flags=re.UNICODE).strip(' .')[:120] or 'book'
-        stem += '-' + book_id
         formats = ['epub', 'pdf'] if format == 'both' else [format]
         destinations = [output / f'{stem}.{ext}' for ext in formats]
         if not overwrite and any(path.exists() or path.is_symlink() for path in destinations):

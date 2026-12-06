@@ -1,12 +1,8 @@
 import contextlib
 import io
 import json
-import os
-from pathlib import Path
-import tempfile
 import unittest
-from unittest.mock import patch
-from oreilly_kindle.auth import check_session, load_cookies, save_cookies, select_cookies, login
+from oreilly_kindle.auth import check_session, session_cookies
 from oreilly_kindle.cli import main, parse_book_id
 from oreilly_kindle.errors import Error
 
@@ -19,16 +15,12 @@ class AuthTests(unittest.TestCase):
             with self.assertRaises(Error):
                 parse_book_id(value)
 
-    def test_cookie_validation_without_secret_leak(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / 'session.json'
-            for raw in ['{"secret":"sensitive"', '[]', '{}', '{"secret":123}', '{"bad\\nname":"sensitive"}']:
-                path.write_text(raw)
-                with self.assertRaises(Error) as raised:
-                    load_cookies(path)
-                self.assertNotIn('sensitive', str(raised.exception))
-            path.write_text('{"orm-jwt":"sensitive"}')
-            self.assertEqual(load_cookies(path), {'orm-jwt': 'sensitive'})
+    def test_jwt_becomes_single_cookie_and_bad_values_do_not_leak(self):
+        self.assertEqual(session_cookies(' abc.def.ghi \n'), {'orm-jwt': 'abc.def.ghi'})
+        for raw in ['', '   ', 'sensitive;x=1', 'sensitive\nvalue', 'sensitive value']:
+            with self.assertRaises(Error) as raised:
+                session_cookies(raw)
+            self.assertNotIn('sensitive', str(raised.exception))
 
     def test_expired_session_token_is_rejected_without_secret_leak(self):
         import base64, time
@@ -38,68 +30,42 @@ class AuthTests(unittest.TestCase):
         with self.assertRaises(Error) as raised:
             check_session({'orm-jwt': jwt(time.time() - 60)})
         self.assertIn('expired', str(raised.exception))
-        self.assertIn('login', str(raised.exception))
+        self.assertIn('fresh orm-jwt', str(raised.exception))
         self.assertNotIn('sensitive', str(raised.exception))
         check_session({'orm-jwt': jwt(time.time() + 3600)})
         check_session({'orm-jwt': 'opaque'})
         check_session({'_abck': 'x'})
 
-    def test_cookie_file_private_and_no_clobber(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / 'session.json'
-            save_cookies(path, {'orm-jwt': 'first'})
-            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
-            with self.assertRaises(Error):
-                save_cookies(path, {'orm-jwt': 'second'})
-            self.assertEqual(load_cookies(path), {'orm-jwt': 'first'})
-            save_cookies(path, {'orm-jwt': 'second'}, overwrite=True)
-            self.assertEqual(load_cookies(path), {'orm-jwt': 'second'})
-
-    def test_domain_expiry_and_ambiguous_cookie_filtering(self):
-        base = {'name': 'session', 'value': 'one', 'domain': '.oreilly.com', 'path': '/', 'expires': -1}
-        cookies = [base, dict(base, domain='eviloreilly.com'), dict(base, name='expired', expires=1)]
-        self.assertEqual(select_cookies(cookies), {'session': 'one'})
-        with self.assertRaises(Error):
-            select_cookies([base, dict(base, domain='learning.oreilly.com', value='two')])
-
-    def test_login_cancel_closes_browser_and_does_not_write(self):
-        from unittest.mock import MagicMock
-        driver = MagicMock()
-        browser = driver.chromium.launch.return_value
-        context = browser.new_context.return_value
-        with tempfile.TemporaryDirectory() as tmp, patch('oreilly_kindle.auth.browser_driver') as factory:
-            factory.return_value.__enter__.return_value = driver
-            with patch('builtins.input', side_effect=EOFError), self.assertRaises(Error):
-                login(Path(tmp) / 'session.json')
-            self.assertFalse(list(Path(tmp).iterdir()))
-        self.assertTrue(browser.close.called)
-        self.assertTrue(context.close.called)
-
     def test_bad_cli_input_has_nonzero_exit_and_no_traceback(self):
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            result = main(['download', 'https://evil.example/book', '--cookies', 'absent.json'])
+            result = main(['download', 'https://evil.example/book', '--jwt', 'x'])
         self.assertNotEqual(result, 0)
         self.assertNotIn('Traceback', err.getvalue())
 
-    def test_login_exports_only_applicable_session_after_confirmation(self):
-        from unittest.mock import MagicMock
-        driver = MagicMock()
-        context = driver.chromium.launch.return_value.new_context.return_value
-        context.cookies.return_value = [
-            {'name':'orm-jwt', 'value':'PRIVATE', 'domain':'.oreilly.com', 'expires':-1},
-            {'name':'unrelated', 'value':'OTHER', 'domain':'example.com', 'expires':-1}]
-        with tempfile.TemporaryDirectory() as tmp, patch('oreilly_kindle.auth.browser_driver') as factory:
-            factory.return_value.__enter__.return_value = driver
-            path = Path(tmp)/'session.json'
-            with patch('builtins.input',return_value='save'):
-                login(path)
-            self.assertEqual(load_cookies(path), {'orm-jwt':'PRIVATE'})
-            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+    def test_missing_book_and_token_are_asked_in_turn(self):
+        from unittest.mock import patch
+        asked = []
+        def fake_ask(prompt, *, secret=False):
+            asked.append((prompt, secret))
+            return 'https://learning.oreilly.com/library/view/x/0131177052/' if not secret else 'TOKEN'
+        with patch('oreilly_kindle.cli.ask', side_effect=fake_ask), \
+             patch('oreilly_kindle.download.download', return_value=[]) as download:
+            self.assertEqual(main(['download']), 0)
+        self.assertEqual([secret for _, secret in asked], [False, True])
+        self.assertEqual(download.call_args.args, ('0131177052',))
+        self.assertEqual(download.call_args.kwargs['jwt'], 'TOKEN')
 
-    def test_login_existing_file_refused_before_browser_opens(self):
-        with tempfile.TemporaryDirectory() as tmp, patch('oreilly_kindle.auth.browser_driver') as factory:
-            path=Path(tmp)/'session.json'; path.write_text('{"orm-jwt":"old"}')
-            with self.assertRaises(Error): login(path)
-            self.assertEqual(load_cookies(path), {'orm-jwt':'old'})
-            self.assertFalse(factory.called)
+    def test_bad_link_is_rejected_before_token_is_asked(self):
+        from unittest.mock import patch
+        with patch('oreilly_kindle.cli.ask', return_value='https://evil.example/') as ask, \
+             contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(main(['download']), 1)
+        self.assertEqual(ask.call_count, 1)
+
+    def test_without_terminal_missing_inputs_fail_cleanly(self):
+        from unittest.mock import patch
+        err = io.StringIO()
+        with patch('sys.stdin', io.StringIO('')), contextlib.redirect_stderr(err):
+            self.assertEqual(main(['download', '0131177052']), 1)
+        self.assertIn('--jwt', err.getvalue())
