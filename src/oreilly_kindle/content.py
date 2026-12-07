@@ -252,11 +252,14 @@ def cover_page_image(root: Path, filename: str) -> str | None:
 
 
 def is_blank_chunk(container) -> bool:
-    """A served content wrapper holding only line-break markers, as when a publisher splits a part's tail into its own file."""
+    """Recognize served blank pages containing only empty structural markup."""
     if container is None or container.get('id') != 'sbo-rt-content' or container.get_text(strip=True):
         return False
     markers = container.find_all(True)
-    return bool(markers) and all(node.name == 'br' for node in markers)
+    return bool(markers) and all(
+        node.name in {'br', 'div', 'p'} and not node.get('style', '').strip()
+        for node in [container] + markers
+    )
 
 
 def prepare_book(book: Book, client, root: Path, progress: Callable[[str], None]) -> PreparedBook:
@@ -299,12 +302,16 @@ def prepare_book(book: Book, client, root: Path, progress: Callable[[str], None]
             if value
         }
         container = soup.find(id='sbo-rt-content') or soup.body
-        if is_blank_chunk(container):
+        if not ch.images and is_blank_chunk(container):
             progress(f'Skipping {ch.filename!r}: the book serves it as an empty page.')
             blank.add(entry.filename)
             continue
         if not container or not (container.get_text(strip=True) or container.find(['img', 'svg'])):
-            raise Error('A chapter had no readable content.')
+            wrapper = 'sbo-rt-content' if soup.find(id='sbo-rt-content') is not None else 'body'
+            tags = sorted({node.name for node in container.find_all(True)}) if container else []
+            structure = ', '.join(tags[:20]) or 'none'
+            raise Error(f'Chapter {ch.filename!r} had no readable content '
+                        f'(container: {wrapper if container else "missing"}; elements: {structure}).')
         if container.name == 'body':
             container.name = 'div'  # Preserve body IDs/classes on a valid content wrapper.
         for image in container.find_all('img'):

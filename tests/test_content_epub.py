@@ -80,12 +80,51 @@ class ContentTests(unittest.TestCase):
             self.assertTrue(any('blank.html' in m for m in messages))
             write_epub(prepared, root / 'book.epub')
             validate_epub(root / 'book.epub')
-        for raw in [b'<div id="sbo-rt-content"></div>', b'<html><body><br/></body></html>',
-                    b'<div id="sbo-rt-content"><p></p></div>']:
+        for raw in [b'<div id="sbo-rt-content"></div>', b'<html><body><br/></body></html>']:
             client = FixtureClient()
             client.data[BASE + 'one.html'] = raw
             with tempfile.TemporaryDirectory() as tmp, self.assertRaises(Error):
                 prepare_book(fixture_book(), client, Path(tmp), lambda _: None)
+
+    def test_blank_div_and_paragraph_front_matter_is_skipped(self):
+        client = FixtureClient()
+        client.data[BASE + 'f_0002.xhtml'] = b'<div id="sbo-rt-content"><div><p> &nbsp; </p></div></div>'
+        book = fixture_book()
+        book.chapters.insert(1, Chapter('f_0002.xhtml', 'Design It!', BASE + 'f_0002.xhtml'))
+        book.toc.append({'title': 'Design It!', 'reference_id': 'urn:orm:book:0131177052/-/f_0002.xhtml'})
+        client.data[BASE + 'one.html'] = b'<p><a href="f_0002.xhtml#blank">Next</a></p>'
+        messages = []
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prepared = prepare_book(book, client, root / 'content', messages.append)
+            self.assertEqual([c.filename for c in prepared.chapters], ['chapter-0001.xhtml', 'chapter-0003.xhtml'])
+            self.assertEqual(prepared.toc[-1]['href'], 'chapter-0003.xhtml')
+            self.assertIn('href="chapter-0003.xhtml"', (root / 'content/chapter-0001.xhtml').read_text())
+            self.assertTrue(any('Skipping' in m and 'f_0002.xhtml' in m for m in messages))
+            write_epub(prepared, root / 'book.epub')
+            validate_epub(root / 'book.epub')
+
+    def test_unreadable_chapter_error_identifies_file_and_structure(self):
+        client = FixtureClient()
+        client.data[BASE + 'two.html'] = b'<div id="sbo-rt-content"><table data-private="SECRET"><tr><td></td></tr></table></div>'
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(Error) as raised:
+            prepare_book(fixture_book(), client, Path(tmp), lambda _: None)
+        message = str(raised.exception)
+        self.assertIn('two.html', message)
+        self.assertIn('sbo-rt-content', message)
+        for tag in ('table', 'tr', 'td'):
+            self.assertIn(tag, message)
+        self.assertNotIn('SECRET', message)
+
+    def test_blank_page_with_potential_visual_content_is_not_skipped(self):
+        for styled, images in [(True, []), (False, [BASE + 'images/diagram.svg'])]:
+            client = FixtureClient()
+            style = ' style="background-image:url(images/diagram.svg)"' if styled else ''
+            client.data[BASE + 'one.html'] = f'<div id="sbo-rt-content"><div{style}><p></p></div></div>'.encode()
+            book = fixture_book()
+            book.chapters[0].images = images
+            with tempfile.TemporaryDirectory() as tmp, self.assertRaises(Error):
+                prepare_book(book, client, Path(tmp), lambda _: None)
 
     def test_empty_stylesheet_is_kept_but_empty_image_stops_export(self):
         client = FixtureClient()

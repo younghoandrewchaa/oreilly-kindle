@@ -34,6 +34,20 @@ class DownloadTests(unittest.TestCase):
         args.update(overrides)
         return download('0131177052',**args)
 
+    def test_session_is_remembered_after_metadata_even_when_content_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            client = OfflineClient({})
+            client.data[BASE + 'one.html'] = b''
+            remembered = []
+            with patch('oreilly_kindle.download.Client', return_value=client), self.assertRaises(Error):
+                self.run_download(Path(tmp), on_authenticated=lambda: remembered.append(True))
+            self.assertEqual(remembered, [True])
+            remembered.clear()
+            with patch('oreilly_kindle.download.Client', return_value=client), \
+                 patch.object(client, 'get_json', side_effect=Error('Session rejected')), self.assertRaises(Error):
+                self.run_download(Path(tmp), on_authenticated=lambda: remembered.append(True))
+            self.assertEqual(remembered, [])
+
     def test_both_formats_fetch_chapters_once_and_default_refuses_clobber(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)

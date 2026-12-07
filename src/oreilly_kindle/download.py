@@ -14,7 +14,8 @@ from .transport import Client
 
 
 def download(book_id: str, *, jwt: str, output: Path, format: str,
-             overwrite: bool, progress: Callable[[str], None]) -> list[Path]:
+             overwrite: bool, progress: Callable[[str], None],
+             on_authenticated: Callable[[], None] | None = None) -> list[Path]:
     if format not in {'epub', 'pdf', 'both'}:
         raise Error('Choose epub, pdf or both.')
     if format in {'pdf', 'both'}:
@@ -29,6 +30,8 @@ def download(book_id: str, *, jwt: str, output: Path, format: str,
             book = fetch_book(client, book_id)
         except (KeyError, TypeError, ValueError):
             raise Error('Unexpected reader metadata structure; upstream endpoints may have changed.') from None
+        if on_authenticated is not None:
+            on_authenticated()
         progress(book.title)
         stem = re.sub(r'[^\w .-]', '_', book.title, flags=re.UNICODE).strip(' .')[:120] or 'book'
         formats = ['epub', 'pdf'] if format == 'both' else [format]

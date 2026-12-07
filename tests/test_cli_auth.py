@@ -1,13 +1,57 @@
 import contextlib
 import io
 import json
+import base64
+import os
+from pathlib import Path
+import tempfile
+import time
 import unittest
+from unittest.mock import patch
 from oreilly_kindle.auth import check_session, session_cookies
 from oreilly_kindle.cli import main, parse_book_id
 from oreilly_kindle.errors import Error
 
 
 class AuthTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        environment = patch.dict(os.environ, {'XDG_CONFIG_HOME': directory.name})
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    def test_saved_token_skips_prompt_until_expiry(self):
+        from oreilly_kindle.auth import save_session, load_session
+        payload = base64.urlsafe_b64encode(json.dumps({'exp': time.time() + 3600}).encode()).rstrip(b'=').decode()
+        token = 'header.' + payload + '.SECRET'
+        save_session(token)
+        self.assertEqual(load_session(), token)
+        path = Path(os.environ['XDG_CONFIG_HOME']) / 'oreilly-kindle/session.json'
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        with patch('oreilly_kindle.cli.ask', side_effect=AssertionError('unexpected token prompt')), \
+             patch('oreilly_kindle.download.download', return_value=[]) as download:
+            self.assertEqual(main(['download', '0131177052']), 0)
+        self.assertEqual(download.call_args.kwargs['jwt'], token)
+        with patch('oreilly_kindle.cli.ask', side_effect=AssertionError('unexpected token prompt')), \
+             patch('oreilly_kindle.download.download', return_value=[]) as download:
+            self.assertEqual(main(['download', '0131177052', '--jwt', 'OVERRIDE']), 0)
+        self.assertEqual(download.call_args.kwargs['jwt'], 'OVERRIDE')
+        with patch('oreilly_kindle.auth.time.time', return_value=time.time() + 7200):
+            self.assertIsNone(load_session())
+            with patch('oreilly_kindle.cli.ask', return_value='FRESH') as ask, \
+                 patch('oreilly_kindle.download.download', return_value=[]):
+                self.assertEqual(main(['download', '0131177052']), 0)
+            self.assertEqual(ask.call_count, 1)
+
+    def test_malformed_saved_session_is_ignored(self):
+        from oreilly_kindle.auth import load_session
+        path = Path(os.environ['XDG_CONFIG_HOME']) / 'oreilly-kindle/session.json'
+        path.parent.mkdir(parents=True)
+        for raw in ['invalid json', '{}', '[]', '{"jwt": "opaque"}']:
+            path.write_text(raw)
+            self.assertIsNone(load_session())
+
     def test_book_inputs(self):
         for value in ['0131177052', 'https://learning.oreilly.com/library/view/working-effectively-with/0131177052/pre04.html?x=1#anchor']:
             self.assertEqual(parse_book_id(value), '0131177052')

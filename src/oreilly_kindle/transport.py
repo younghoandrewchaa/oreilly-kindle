@@ -13,11 +13,23 @@ def validate_url(url: str) -> list[str]:
         parsed = urlsplit(url)
         if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password or parsed.port not in (None, 443):
             raise ValueError
-        addresses = socket.getaddrinfo(parsed.hostname, 443, type=socket.SOCK_STREAM)
-        if not addresses or any(not ipaddress.ip_address(row[4][0]).is_global for row in addresses):
-            raise ValueError
-    except (ValueError, OSError):
-        raise Error('Resource URL is unsafe or its public host cannot be resolved.') from None
+    except ValueError:
+        raise Error('Resource URL is unsafe; expected HTTPS without credentials on port 443.') from None
+    for attempt in range(3):
+        try:
+            addresses = socket.getaddrinfo(parsed.hostname, 443, type=socket.SOCK_STREAM)
+            break
+        except socket.gaierror as error:
+            if error.errno == socket.EAI_AGAIN and attempt < 2:
+                time.sleep(attempt + 1)
+                continue
+            raise Error(f'Resource host {parsed.hostname!r} could not be resolved (DNS lookup failed).') from None
+        except OSError:
+            raise Error(f'Resource host {parsed.hostname!r} could not be resolved (DNS lookup failed).') from None
+    if not addresses:
+        raise Error(f'Resource host {parsed.hostname!r} has no DNS addresses.')
+    if any(not ipaddress.ip_address(row[4][0]).is_global for row in addresses):
+        raise Error(f'Resource host {parsed.hostname!r} resolves to a non-public address; export stopped.')
     return list(dict.fromkeys(row[4][0] for row in addresses))
 
 

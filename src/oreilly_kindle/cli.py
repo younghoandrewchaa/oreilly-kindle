@@ -7,6 +7,7 @@ import sys
 from urllib.parse import urlsplit
 
 from .errors import Error
+from .auth import load_session, save_session
 
 
 def parse_book_id(value: str) -> str:
@@ -69,11 +70,19 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         identifier = parse_book_id(args.book if args.book is not None else ask('Book or chapter URL: '))
-        jwt = args.jwt if args.jwt is not None else ask('orm-jwt cookie value (input hidden): ', secret=True)
+        jwt = args.jwt if args.jwt is not None else load_session()
+        if jwt is None:
+            jwt = ask('orm-jwt cookie value (input hidden): ', secret=True)
+        def remember_session():
+            try:
+                save_session(jwt)
+            except OSError:
+                print('Warning: could not save the session for future downloads.', file=sys.stderr)
         from .download import download
         paths = download(identifier, jwt=jwt, output=args.output,
                          format=args.format, overwrite=args.overwrite,
-                         progress=lambda message: print(message, file=sys.stderr))
+                         progress=lambda message: print(message, file=sys.stderr),
+                         on_authenticated=remember_session)
         for path in paths:
             print(path)
         return 0

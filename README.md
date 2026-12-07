@@ -23,6 +23,8 @@ The repository includes `uv.lock` to keep dependency versions consistent. Use `u
 
 The tool authenticates with a single cookie, `orm-jwt`. You supply only its value, either at the prompt or with `--jwt`; the tool sends it as `orm-jwt`.
 
+After book metadata is accepted, tokens with a known future expiry are saved in `~/.config/oreilly-kindle/session.json` (or under `$XDG_CONFIG_HOME`) with owner-only file permissions. Later downloads reuse the saved token and skip the token prompt, including after a content-processing failure. Expired or malformed saved tokens trigger the prompt again. O'Reilly still validates the session on each download; if it rejects a saved token before expiry, supply a fresh one with `--jwt`. Delete the session file to forget the saved token.
+
 1. Sign in to `https://learning.oreilly.com/` in your usual browser and open a book.
 2. Open Developer Tools. In Chrome/Edge use **Application → Storage → Cookies → https://learning.oreilly.com**. In Firefox use **Storage → Cookies**.
 3. Copy the **value** of the `orm-jwt` cookie. It is HttpOnly, so `document.cookie` will not show it; use the developer-tools cookie table.
@@ -41,7 +43,7 @@ orm-jwt cookie value (input hidden):
 
 The link is checked before the token is requested. The token is not shown as you paste it and stays out of your shell history. Press Ctrl-D at either prompt to cancel.
 
-For scripts, give both on the command line instead; the tool asks only for whichever is missing, and never prompts when input is not a terminal:
+For scripts, give both on the command line instead; the tool asks only for whichever is missing (using a saved unexpired token when available), and never prompts when input is not a terminal:
 
 ```sh
 uv run --extra pdf oreilly-kindle download 'https://learning.oreilly.com/library/view/working-effectively-with/0131177052/pre04.html' \
@@ -74,8 +76,9 @@ Amazon documents [supported document types](https://digprjsurvey.amazon.co.uk/cs
 
 - Progress and errors go to stderr; successful absolute file paths go to stdout. Successful commands exit 0, failures exit 1, and interrupted downloads exit 130.
 - `--format both` downloads chapters/assets once and validates both exports before publishing. Each file is placed atomically. If publication fails after one file is placed, the error lists exactly which file exists.
-- Some books, such as Pragmatic Bookshelf titles, include blank files that only mark the end of a part. These are left out with a progress note, and links to them go to the next chapter. Any other chapter without readable content stops the export.
+- Some books, such as Pragmatic Bookshelf titles, include blank front matter or files that only mark the end of a part. O'Reilly content wrappers containing only empty `div`, `p` and `br` elements, without inline styles or image metadata, are left out with a progress note; links to them go to the next chapter. Any other chapter without readable content stops the export.
 - Missing required chapters/images/styles stop the export. Temporary staging files are removed on failures or cancellation. There is no persistent resume cache in this version.
+- Temporary DNS lookup failures are retried up to three times. Persistent lookup errors identify the resource hostname; unsafe URLs and hosts resolving to non-public addresses are rejected separately.
 - Authentication failures or browser-verification pages stop retrieval. Copy a fresh `orm-jwt` value; the tool does not infer that a locally decoded token authorizes access.
 - If a chapter or contents link names an anchor absent from the original source HTML, the exporter warns and links to the target chapter start instead. Valid section links are preserved. Anchors lost during extraction, missing chapters and missing resources still fail validation.
 - For a missing-anchor error, the diagnostic below (which takes the token only through `--jwt`) checks the source link and target chapter without exporting the whole book. It prints filenames, matching links and nearby anchor IDs; it does not print the token or chapter text. Set the chapter numbers to those in the error's `chapter-NNNN.xhtml` filenames:

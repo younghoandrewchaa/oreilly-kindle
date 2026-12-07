@@ -1,8 +1,9 @@
 import json
+import socket
 import unittest
 from unittest.mock import patch
 from oreilly_kindle.errors import Error
-from oreilly_kindle.transport import Client
+from oreilly_kindle.transport import Client, validate_url
 from oreilly_kindle.source import fetch_book
 
 BASE = 'https://learning.oreilly.com/api/v2'
@@ -25,6 +26,39 @@ class Session:
         pass
 
 class TransportTests(unittest.TestCase):
+    @patch('oreilly_kindle.transport.time.sleep')
+    def test_temporary_dns_failure_is_retried(self, _):
+        public = [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('93.184.216.34', 443))]
+        with patch('oreilly_kindle.transport.socket.getaddrinfo', side_effect=[socket.gaierror(socket.EAI_AGAIN, 'temporary'), public]):
+            self.assertEqual(validate_url('https://cdn.example/image.png'), ['93.184.216.34'])
+
+    @patch('oreilly_kindle.transport.time.sleep')
+    def test_dns_failure_reports_host_without_credentials_or_query(self, _):
+        with patch('oreilly_kindle.transport.socket.getaddrinfo', side_effect=socket.gaierror(socket.EAI_AGAIN, 'SECRET')) as resolve:
+            with self.assertRaises(Error) as raised:
+                validate_url('https://cdn.example/image.png?token=SECRET')
+        self.assertEqual(resolve.call_count, 3)
+        message = str(raised.exception)
+        self.assertIn('cdn.example', message)
+        self.assertIn('DNS', message)
+        self.assertNotIn('SECRET', message)
+
+    def test_private_dns_answer_is_rejected_without_retry(self):
+        private = [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('127.0.0.1', 443))]
+        with patch('oreilly_kindle.transport.socket.getaddrinfo', return_value=private) as resolve:
+            with self.assertRaises(Error) as raised:
+                validate_url('https://cdn.example/image.png')
+        self.assertEqual(resolve.call_count, 1)
+        self.assertIn('non-public', str(raised.exception))
+
+    def test_unknown_host_reports_dns_failure_without_retry(self):
+        with patch('oreilly_kindle.transport.socket.getaddrinfo', side_effect=socket.gaierror(socket.EAI_NONAME, 'unknown host')) as resolve:
+            with self.assertRaises(Error) as raised:
+                validate_url('https://missing.example/asset.png')
+        self.assertEqual(resolve.call_count, 1)
+        self.assertIn('missing.example', str(raised.exception))
+        self.assertIn('DNS', str(raised.exception))
+
     def client(self, responses):
         session = Session(responses)
         with patch('oreilly_kindle.transport.create_session', return_value=session):
