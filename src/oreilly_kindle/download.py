@@ -33,7 +33,7 @@ def download(book_id: str, *, jwt: str, output: Path, format: str,
         if on_authenticated is not None:
             on_authenticated()
         progress(book.title)
-        stem = re.sub(r'[^\w .-]', '_', book.title, flags=re.UNICODE).strip(' .')[:120] or 'book'
+        stem = re.sub(r'[^\w .-]', '_', book.title, flags=re.UNICODE).strip(' .')[:120].rstrip(' ._') or 'book'
         formats = ['epub', 'pdf'] if format == 'both' else [format]
         destinations = [output / f'{stem}.{ext}' for ext in formats]
         if not overwrite and any(path.exists() or path.is_symlink() for path in destinations):

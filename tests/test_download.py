@@ -34,6 +34,18 @@ class DownloadTests(unittest.TestCase):
         args.update(overrides)
         return download('0131177052',**args)
 
+    def test_export_filename_trims_trailing_underscores(self):
+        for title, expected in [('Design It!', 'Design It.epub'),
+                                ('Design_It!!!', 'Design_It.epub'),
+                                ('!!!', 'book.epub'),
+                                ('a' * 119 + '!x', 'a' * 119 + '.epub')]:
+            with self.subTest(title=title), tempfile.TemporaryDirectory() as tmp:
+                client = OfflineClient({})
+                client.json[API + '/epubs/urn:orm:book:0131177052/']['title'] = title
+                with patch('oreilly_kindle.download.Client', return_value=client):
+                    paths = self.run_download(Path(tmp))
+                self.assertEqual(paths[0].name, expected)
+
     def test_session_is_remembered_after_metadata_even_when_content_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             client = OfflineClient({})
