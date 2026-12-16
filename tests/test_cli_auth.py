@@ -14,6 +14,27 @@ from oreilly_kindle.errors import Error
 
 
 class AuthTests(unittest.TestCase):
+    def test_pdf_derived_book_offers_pdf_unless_format_is_explicit(self):
+        for choice, expected in [('y', 'pdf'), ('n', 'epub'), ('', 'epub')]:
+            with self.subTest(choice=choice), patch('sys.stdin.isatty', return_value=True), \
+                 patch('oreilly_kindle.cli.ask', return_value=choice) as ask:
+                def fake_download(*args, **kwargs):
+                    self.assertEqual(kwargs['choose_pdf_derived_format'](), expected)
+                    return []
+                with patch('oreilly_kindle.download.download', side_effect=fake_download):
+                    self.assertEqual(main(['download', '0131177052', '--jwt', 'TOKEN']), 0)
+                self.assertIn('PDF-derived', ask.call_args.args[0])
+        with patch('sys.stdin.isatty', return_value=True), patch('oreilly_kindle.cli.ask') as ask, \
+             patch('oreilly_kindle.download.download', return_value=[]) as download:
+            self.assertEqual(main(['download', '0131177052', '--jwt', 'TOKEN', '--format', 'epub']), 0)
+            self.assertIsNone(download.call_args.kwargs['choose_pdf_derived_format'])
+            ask.assert_not_called()
+        with patch('sys.stdin.isatty', return_value=False), patch('oreilly_kindle.cli.ask') as ask, \
+             patch('oreilly_kindle.download.download', return_value=[]) as download:
+            self.assertEqual(main(['download', '0131177052', '--jwt', 'TOKEN']), 0)
+            self.assertIsNone(download.call_args.kwargs['choose_pdf_derived_format'])
+            ask.assert_not_called()
+
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)

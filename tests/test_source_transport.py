@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 from oreilly_kindle.errors import Error
 from oreilly_kindle.transport import Client, validate_url
-from oreilly_kindle.source import fetch_book
+from oreilly_kindle.source import fetch_book, package_metadata
 
 BASE = 'https://learning.oreilly.com/api/v2'
 
@@ -96,6 +96,51 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(session.calls, [])
 
 class SourceTests(unittest.TestCase):
+    def test_epub3_package_cover_and_paginated_file_listing(self):
+        files = BASE + '/epubs/urn:orm:book:0131177052/files/'
+        data = {
+            files + '?limit=1000': {'results': [], 'next': '?offset=1000'},
+            files + '?offset=1000': {'results': [{'url': files + 'OPS/book.opf', 'media_type': 'application/oebps-package+xml'}]}}
+        class Fake:
+            def get_json(self, url): return data[url]
+            def get_bytes(self, url):
+                return b'''<package xmlns="http://www.idpf.org/2007/opf"><metadata/>
+                  <manifest><item href="../images/cover.png" media-type="image/png" properties="cover-image"/></manifest></package>'''
+        self.assertEqual(package_metadata(Fake(), files), ([], files + 'images/cover.png'))
+
+    def test_unavailable_package_does_not_break_download_metadata(self):
+        data = self.fixture()
+        files = BASE + '/epubs/urn:orm:book:0131177052/files/'
+        data[BASE + '/epubs/urn:orm:book:0131177052/']['files'] = files
+        class Fake:
+            def get_json(self, url):
+                if url.startswith(files): raise Error('Package unavailable')
+                return data[url]
+        book = fetch_book(Fake(), '0131177052')
+        self.assertEqual(book.authors, ['Michael Feathers'])
+        self.assertIsNone(book.cover_url)
+
+    def test_original_package_supplies_missing_korean_author_and_cover(self):
+        data = self.fixture()
+        package_url = BASE + '/epubs/urn:orm:book:0131177052/files/content.opf'
+        files_url = BASE + '/epubs/urn:orm:book:0131177052/files/'
+        data[BASE + '/epubs/urn:orm:book:0131177052/']['files'] = files_url
+        data[BASE + '/search/?query=0131177052&limit=1'] = {'results': []}
+        data[files_url + '?limit=1000'] = {'results': [
+            {'url': package_url, 'media_type': 'application/oebps-package+xml'}]}
+        package = '''<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/">
+          <metadata><dc:creator>토머스 닐드</dc:creator><meta name="cover" content="cover-id"/></metadata>
+          <manifest><item id="cover-id" href="bg1.png" media-type="image/png"/></manifest>
+        </package>'''.encode()
+        class Fake:
+            def get_json(self, url): return data[url]
+            def get_bytes(self, url):
+                if url != package_url: raise AssertionError(url)
+                return package
+        book = fetch_book(Fake(), '0131177052')
+        self.assertEqual(book.authors, ['토머스 닐드'])
+        self.assertEqual(book.cover_url, files_url + 'bg1.png')
+
     def fixture(self):
         def chapter(name):
             return {'reference_id': 'urn:orm:book:0131177052/-/' + name, 'title': name, 'content_url': 'https://learning.oreilly.com/' + name, 'related_assets': {}}

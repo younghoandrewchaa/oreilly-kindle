@@ -3,6 +3,7 @@ import argparse
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 from urllib.parse import urlsplit
 
@@ -58,17 +59,38 @@ def ask(prompt: str, *, secret: bool = False) -> str:
         raise Error('Cancelled; nothing downloaded.') from None
 
 
+def send_to_kindle(paths: list[Path]) -> None:
+    print('Opening Send to Kindle in Chrome. Sign in if needed and leave the tab open.', file=sys.stderr)
+    try:
+        result = subprocess.run(
+            ['/usr/bin/osascript', '-l', 'JavaScript', Path(__file__).with_name('kindle.js'),
+             *(path.absolute() for path in paths)],
+            capture_output=True, text=True, timeout=240,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        result = None
+    if not result or result.returncode or result.stdout.strip() != 'clicked':
+        raise Error('Export saved. Could not confirm the Send click. Check Amazon before retrying. '
+                    'Allow macOS Automation for Chrome and enable View > Developer > '
+                    'Allow JavaScript from Apple Events in Chrome.')
+    print('Clicked Send. Check the Amazon tab for upload and conversion status.', file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description='Export a book from your O’Reilly session for personal offline reading.')
     sub = parser.add_subparsers(dest='command', required=True)
     get = sub.add_parser('download', help='Export a complete book')
     get.add_argument('book', nargs='?', help='Book or chapter URL, or book identifier (asked if omitted)')
-    get.add_argument('--format', choices=['epub', 'pdf', 'both'], default='epub')
+    get.add_argument('--format', choices=['epub', 'pdf', 'both'])
     get.add_argument('--output', type=Path, default=Path('books'))
     get.add_argument('--jwt', help='Value of your orm-jwt cookie from learning.oreilly.com (asked if omitted)')
     get.add_argument('--overwrite', action='store_true')
+    get.add_argument('--send-to-kindle', action='store_true',
+                      help='Submit all exported files through Amazon UK in Google Chrome (macOS)')
     args = parser.parse_args(argv)
     try:
+        if args.send_to_kindle and sys.platform != 'darwin':
+            raise Error('--send-to-kindle requires Google Chrome on macOS.')
         identifier = parse_book_id(args.book if args.book is not None else ask('Book or chapter URL: '))
         jwt = args.jwt if args.jwt is not None else load_session()
         if jwt is None:
@@ -78,13 +100,19 @@ def main(argv: list[str] | None = None) -> int:
                 save_session(jwt)
             except OSError:
                 print('Warning: could not save the session for future downloads.', file=sys.stderr)
+        def choose_pdf_derived_format():
+            answer = ask('This book is PDF-derived. Download it as PDF instead? [y/N]: ')
+            return 'pdf' if answer.strip().lower() in {'y', 'yes'} else 'epub'
         from .download import download
         paths = download(identifier, jwt=jwt, output=args.output,
-                         format=args.format, overwrite=args.overwrite,
+                         format=args.format or 'epub', overwrite=args.overwrite,
                          progress=lambda message: print(message, file=sys.stderr),
-                         on_authenticated=remember_session)
+                         on_authenticated=remember_session,
+                         choose_pdf_derived_format=choose_pdf_derived_format if args.format is None and sys.stdin.isatty() else None)
         for path in paths:
-            print(path)
+            print(path, flush=True)
+        if args.send_to_kindle:
+            send_to_kindle(paths)
         return 0
     except KeyboardInterrupt:
         print('Cancelled.', file=sys.stderr)

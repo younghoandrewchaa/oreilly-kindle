@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import zipfile
+import xml.etree.ElementTree as ET
 from unittest.mock import patch
 from oreilly_kindle.download import download
 from oreilly_kindle.cli import main
@@ -29,10 +31,75 @@ class OfflineClient(FixtureClient):
     def __exit__(self,*args): pass
 
 class DownloadTests(unittest.TestCase):
+    def test_pdf_derived_choice_selects_export_and_fetches_chapters_once(self):
+        for selected in ['epub', 'pdf']:
+            with self.subTest(selected=selected), tempfile.TemporaryDirectory() as tmp:
+                client = OfflineClient({})
+                client.data[BASE + 'one.html'] = b'<div id="sbo-rt-content"><div id="pdf-main"><div class="pdf-page"><div class="pf w1 h1"><p id="start">PDF page</p></div></div></div></div>'
+                client.data[BASE + 'pages.css'] = b'.w1{width:400px}.h1{height:600px}'
+                rows = client.json[API + '/epub-chapters/?epub_identifier=urn:orm:book:0131177052']['results']
+                rows[0]['related_assets'] = {'stylesheets': [BASE + 'pages.css']}
+                client.data[BASE + 'two.html'] = b'<div id="sbo-rt-content"><div id="pdf-main"><div class="pdf-page"><div class="pf w1 h1"><p id="note">Second PDF page</p></div></div></div></div>'
+                rows[1]['related_assets'] = {'stylesheets': [BASE + 'pages.css']}
+                with patch('oreilly_kindle.download.Client', return_value=client):
+                    paths = self.run_download(Path(tmp), choose_pdf_derived_format=lambda: selected)
+                self.assertEqual(paths[0].suffix, '.' + selected)
+                self.assertEqual(client.calls.count(BASE + 'one.html'), 1)
+                self.assertEqual(client.calls.count(BASE + 'two.html'), 1)
+                if selected == 'pdf':
+                    from pypdf import PdfReader
+                    pdf = PdfReader(paths[0])
+                    self.assertEqual(len(pdf.pages), 2)
+                    self.assertAlmostEqual(float(pdf.pages[0].mediabox.width), 300, places=1)
+
+    def test_pdf_derived_detection_happens_before_assets_and_reuses_chapter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            client = OfflineClient({})
+            client.data[BASE + 'one.html'] = b'<div id="pdf-main"><div class="pf w2 h2"><p>PDF page</p></div></div>'
+            def choose():
+                self.assertEqual(client.calls, [BASE + 'one.html'])
+                return 'pdf'
+            with patch('oreilly_kindle.download.Client', return_value=client), \
+                 patch('oreilly_kindle.pdf.check_pdf_support', side_effect=Error('PDF support missing')), self.assertRaisesRegex(Error, 'PDF support missing'):
+                self.run_download(Path(tmp), choose_pdf_derived_format=choose)
+            self.assertEqual(client.calls.count(BASE + 'one.html'), 1)
+
+    def test_ordinary_book_does_not_offer_pdf_or_refetch_first_chapter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            client = OfflineClient({})
+            def choose():
+                raise AssertionError('Ordinary book should not offer PDF')
+            with patch('oreilly_kindle.download.Client', return_value=client):
+                paths = self.run_download(Path(tmp), choose_pdf_derived_format=choose)
+            self.assertEqual(paths[0].suffix, '.epub')
+            self.assertEqual(client.calls.count(BASE + 'one.html'), 1)
+
     def run_download(self, root, **overrides):
         args=dict(jwt='SECRET',output=root/'Books with spaces',format='epub',overwrite=False,progress=lambda _:None)
         args.update(overrides)
         return download('0131177052',**args)
+
+    def test_original_package_metadata_reaches_exported_korean_epub(self):
+        client = OfflineClient({})
+        meta = client.json[API + '/epubs/urn:orm:book:0131177052/']
+        meta.update(title='개발자를 위한 필수 수학', language='ko')
+        meta.pop('cover_url')
+        files_url = API + '/epubs/urn:orm:book:0131177052/files/'
+        meta['files'] = files_url
+        client.json[API + '/search/?query=0131177052&limit=1'] = {'results': []}
+        client.json[files_url + '?limit=1000'] = {'results': [
+            {'url': files_url + 'content.opf', 'media_type': 'application/oebps-package+xml'}]}
+        client.data[files_url + 'content.opf'] = '''<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/">
+          <metadata><dc:creator>토머스 닐드</dc:creator><meta name="cover" content="cover"/></metadata>
+          <manifest><item id="cover" href="cover.svg" media-type="image/svg+xml"/></manifest></package>'''.encode()
+        client.data[files_url + 'cover.svg'] = client.data[BASE + 'images/diagram.svg']
+        with tempfile.TemporaryDirectory() as tmp, patch('oreilly_kindle.download.Client', return_value=client):
+            paths = self.run_download(Path(tmp))
+            with zipfile.ZipFile(paths[0]) as archive:
+                package = ET.fromstring(archive.read('OEBPS/content.opf'))
+                self.assertEqual(package.find('{*}metadata/{http://purl.org/dc/elements/1.1/}creator').text, '토머스 닐드')
+                cover = next(item for item in package.findall('{*}manifest/{*}item') if 'cover-image' in item.get('properties', '').split())
+                self.assertEqual(ET.fromstring(archive.read('OEBPS/' + cover.get('href'))).tag, '{http://www.w3.org/2000/svg}svg')
 
     def test_export_filename_trims_trailing_underscores(self):
         for title, expected in [('Design It!', 'Design It.epub'),

@@ -52,6 +52,8 @@ uv run --extra pdf oreilly-kindle download 'https://learning.oreilly.com/library
 
 A chapter URL exports the whole book. EPUB is the default; use `--format pdf` or `--format both`. Files go into `./books`; choose a directory with `--output ~/Books`. Each file is named after the book title, for example `Working Effectively with Legacy Code.epub`. Existing files, including another book with the same title, are protected unless you pass `--overwrite`.
 
+When the first chapter contains PDF-derived page markup, an interactive download without `--format` asks: `This book is PDF-derived. Download it as PDF instead? [y/N]:`. Answer `y` for PDF, or press Enter to keep EPUB. Explicit format choices and non-interactive runs skip this prompt. EPUB exports preserve these pages as fixed-layout pages; books made entirely of these pages also retain their source page sizes in PDF. Ordinary reflowable books keep their existing layout.
+
 The approved design and implementation plan are under `docs/superpowers/`.
 
 ### PDF support
@@ -68,12 +70,22 @@ PDF pages use 157 × 210 mm dimensions, 12 mm margins, 11 pt body text and 8.5 p
 
 ## Read on Kindle Scribe
 
-Open [Amazon Send to Kindle](https://www.amazon.co.uk/sendtokindle) yourself and upload the generated EPUB or PDF. EPUB is converted for Kindle reading; copying a raw EPUB over USB is not the intended workflow. For PDF annotation, use Send to Kindle and preserve the original/fixed layout when that option is available. Annotation support varies with device and firmware.
+On macOS, open Google Chrome in the profile signed in to Amazon UK. Enable **View → Developer → Allow JavaScript from Apple Events**. This lets apps with Chrome automation access run scripts in web pages. You can disable it again after sending. Allow macOS to control Chrome if prompted.
 
-Amazon documents [supported document types](https://digprjsurvey.amazon.co.uk/csad/help/node/G5WYD9SAF7PGXRNA) and [Scribe note support](https://digprjsurvey.amazon.co.uk/csad/help/node/TNtSm13k3txFI4EvDV). This tool only creates local files and never accesses your Amazon account.
+```sh
+uv run oreilly-kindle download --send-to-kindle
+uv run --extra pdf oreilly-kindle download --format pdf --send-to-kindle
+```
+
+The flag opens a new tab, attaches the generated file and clicks **Send** using Amazon’s current settings. With `--format both` it submits both files together. Leave the tab open and check Amazon’s status for delivery. If the page changes, sign-in is required or the controls are unclear, the command may time out. Check the tab before sending manually to avoid duplicates. Local files remain available.
+
+For manual upload or to choose settings, omit the flag. Open [Amazon Send to Kindle](https://www.amazon.co.uk/sendtokindle) yourself and upload the generated EPUB or PDF. EPUB is converted for Kindle reading; copying a raw EPUB over USB is not the intended workflow. For PDF annotation, use Send to Kindle and preserve the original/fixed layout when that option is available. Annotation support varies with device and firmware.
+
+Amazon documents [supported document types](https://digprjsurvey.amazon.co.uk/csad/help/node/G5WYD9SAF7PGXRNA) and [Scribe note support](https://digprjsurvey.amazon.co.uk/csad/help/node/TNtSm13k3txFI4EvDV). The CLI does not read or save Amazon cookies.
 
 ## Behaviour and troubleshooting
 
+- If search and book metadata omit the author or cover, the exporter reads the publisher's original EPUB package for creator names and its declared cover image. This supports titles whose metadata is missing from search, including Korean editions.
 - Progress and errors go to stderr; successful absolute file paths go to stdout. Successful commands exit 0, failures exit 1, and interrupted downloads exit 130.
 - `--format both` downloads chapters/assets once and validates both exports before publishing. Each file is placed atomically. If publication fails after one file is placed, the error lists exactly which file exists.
 - Some books, such as Pragmatic Bookshelf titles, include blank front matter or files that only mark the end of a part. O'Reilly content wrappers containing only empty `div`, `p` and `br` elements, without inline styles or image metadata, are left out with a progress note; links to them go to the next chapter. Any other chapter without readable content stops the export.

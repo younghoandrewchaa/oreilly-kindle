@@ -1,5 +1,6 @@
 """Read the observed O'Reilly reader endpoints; not a public API contract."""
 from pathlib import PurePosixPath
+import xml.etree.ElementTree as ET
 from urllib.parse import unquote, urljoin, urlsplit
 
 from .errors import Error
@@ -31,6 +32,37 @@ def rows(data) -> list:
     if isinstance(data, list):
         return data
     return data.get('results', data.get('items', []))
+
+
+def package_metadata(client, files_url: str) -> tuple[list[str], str | None]:
+    """Read creators and the declared cover from the publisher's original OPF."""
+    separator = '&' if '?' in files_url else '?'
+    url = files_url + separator + 'limit=1000'
+    seen = set()
+    while url:
+        if url in seen or urlsplit(url).hostname != 'learning.oreilly.com':
+            raise Error('Unexpected package file listing URL.')
+        seen.add(url)
+        data = client.get_json(url)
+        for item in rows(data):
+            if item.get('media_type') != 'application/oebps-package+xml':
+                continue
+            package_url = urljoin(url, item['url'])
+            if urlsplit(package_url).hostname != 'learning.oreilly.com':
+                raise Error('Unexpected package metadata host.')
+            package = ET.fromstring(client.get_bytes(package_url))
+            authors = [node.text.strip() for node in package.findall(
+                '{*}metadata/{http://purl.org/dc/elements/1.1/}creator') if node.text and node.text.strip()]
+            cover_ids = {node.get('content') for node in package.findall('{*}metadata/{*}meta')
+                         if node.get('name') == 'cover' and node.get('content')}
+            for asset in package.findall('{*}manifest/{*}item'):
+                if (asset.get('id') in cover_ids or 'cover-image' in asset.get('properties', '').split()) \
+                        and asset.get('media-type', '').startswith('image/') and asset.get('href'):
+                    return authors, urljoin(package_url, asset.get('href'))
+            return authors, None
+        next_url = data.get('next') if isinstance(data, dict) else None
+        url = urljoin(url, next_url) if next_url else None
+    return [], None
 
 
 def fetch_book(client, identifier: str) -> Book:
@@ -91,5 +123,13 @@ def fetch_book(client, identifier: str) -> Book:
         chapters = front + ordered + list(by_name.values())
     authors = search.get('authors') or meta.get('authors') or []
     authors = [a if isinstance(a, str) else a.get('name', '') for a in authors]
+    authors = [name.strip() for name in authors if name and name.strip()]
     cover = search.get('cover_url') or meta.get('cover_url')
+    if (not authors or not cover) and meta.get('files'):
+        try:
+            package_authors, package_cover = package_metadata(client, meta['files'])
+            authors = authors or package_authors
+            cover = cover or package_cover
+        except (Error, ET.ParseError, KeyError, TypeError, ValueError):
+            pass  # Supplemental metadata must not prevent exporting readable chapters.
     return Book(identifier, meta['title'], authors, meta.get('language') or 'en', cover, chapters, toc)

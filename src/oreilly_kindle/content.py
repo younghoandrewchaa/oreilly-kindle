@@ -262,7 +262,8 @@ def is_blank_chunk(container) -> bool:
     )
 
 
-def prepare_book(book: Book, client, root: Path, progress: Callable[[str], None]) -> PreparedBook:
+def prepare_book(book: Book, client, root: Path, progress: Callable[[str], None], *,
+                 chapter_data: dict[str, bytes] | None = None) -> PreparedBook:
     root.mkdir(parents=True, exist_ok=True)
     store = ResourceStore(client, root, progress)
     local = [LocalChapter(f'chapter-{i:04d}.xhtml', ch.title) for i, ch in enumerate(book.chapters, 1)]
@@ -291,7 +292,7 @@ def prepare_book(book: Book, client, root: Path, progress: Callable[[str], None]
 
     for ch, entry in zip(book.chapters, local):
         progress(f'Chapter {local.index(entry) + 1}/{len(local)}: {ch.title}')
-        raw = client.get_bytes(ch.url)
+        raw = chapter_data[ch.url] if chapter_data is not None and ch.url in chapter_data else client.get_bytes(ch.url)
         if not raw:
             raise Error('A required chapter was empty.')
         soup = parse_chapter_html(raw)

@@ -9,6 +9,50 @@ from oreilly_kindle.errors import Error
 from test_content_epub import fixture_book, FixtureClient
 
 class PdfTests(unittest.TestCase):
+    def test_fixed_pdf_keeps_svg_definition_references_valid(self):
+        from bs4 import BeautifulSoup
+        from oreilly_kindle.content import LocalChapter, PreparedBook, xhtml
+        from oreilly_kindle.fixed_layout import epub_documents
+        from oreilly_kindle.pdf import fixed_pdf_html
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'page.xhtml').write_text(xhtml('SVG page', '''
+                <div id="sbo-rt-content"><div id="pdf-main"><div class="pf w1 h1">
+                <svg xmlns="http://www.w3.org/2000/svg"><defs><clipPath id="clip"><rect width="10" height="10"/></clipPath></defs>
+                <rect clip-path="url(#clip)" style="clip-path:url(#clip)" width="20" height="20"/></svg>
+                </div></div></div>''', '<style>.w1{width:400px}.h1{height:600px}</style>'))
+            book = PreparedBook(fixture_book(), root, [LocalChapter('page.xhtml', 'SVG page')], {}, [], None)
+            markup = BeautifulSoup(fixed_pdf_html(book, epub_documents(book)[0]), 'html.parser')
+            rectangle = markup.find('rect', attrs={'clip-path': True})
+            self.assertEqual(rectangle['clip-path'], 'url("#page-page-0001--clip")')
+            self.assertIn('url("#page-page-0001--clip")', rectangle['style'])
+            self.assertIsNotNone(markup.find(id='page-page-0001--clip'))
+
+    def test_pdf_derived_pages_preserve_each_source_page_size(self):
+        from oreilly_kindle.content import LocalChapter, PreparedBook, xhtml
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'pages.css').write_text('.w1{width:400px}.h1{height:600px}.w2{width:600px}.h2{height:400px}'
+                '.pf{position:relative}.t{position:absolute;left:20px;top:20px}.gap{display:inline-block;color:transparent}'
+                '@media print{.w1{width:1200px}.h1{height:1800px}}')
+            (root / 'pages.xhtml').write_text(xhtml('Fixed pages', '''<div id="sbo-rt-content"><div id="pdf-main">
+                <div class="pdf-page"><div class="pf w1 h1"><p class="t">First fixed page<span class="gap"/> tail</p></div></div>
+                <div class="pdf-page"><div class="pf w2 h2"><p class="t">Second fixed page</p></div></div>
+                </div></div>''', '<link rel="stylesheet" href="pages.css"/>'))
+            book = PreparedBook(fixture_book(), root, [LocalChapter('pages.xhtml', 'Fixed pages')], {'pages.css': 'text/css'}, [], None)
+            from oreilly_kindle.fixed_layout import epub_documents
+            from oreilly_kindle.pdf import fixed_pdf_html
+            markup = fixed_pdf_html(book, epub_documents(book)[0])
+            self.assertIn('<span class="gap"></span> tail', markup)
+            write_pdf(book, root / 'fixed.pdf')
+            validate_pdf(root / 'fixed.pdf')
+            pdf = PdfReader(root / 'fixed.pdf')
+            self.assertEqual(len(pdf.pages), 2)
+            for page, size, text in zip(pdf.pages, [(300, 450), (450, 300)], ['First fixed page', 'Second fixed page']):
+                self.assertAlmostEqual(float(page.mediabox.width), size[0], places=1)
+                self.assertAlmostEqual(float(page.mediabox.height), size[1], places=1)
+                self.assertIn(text, page.extract_text())
+
     def test_combined_anchors_and_rendered_text(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)

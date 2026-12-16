@@ -10,6 +10,7 @@ from bs4 import BeautifulSoup
 from .content import PreparedBook, css_transform
 from .epub import navigation_html
 from .errors import Error
+from .fixed_layout import epub_documents
 
 
 def check_pdf_support() -> None:
@@ -86,6 +87,47 @@ def local_fetcher(root: Path):
     return LocalFetcher()
 
 
+def fixed_pdf_html(book, documents) -> str:
+    """Keep PDF-derived pages at their screen coordinates without adding reading margins."""
+    names = {document.filename: Path(document.filename).stem for document in documents}
+    head, pages, rules = [], [], []
+    for index, document in enumerate(documents):
+        soup = BeautifulSoup(document.html, 'xml')
+        ident = names[document.filename]
+        viewport = soup.find('meta', attrs={'name': 'viewport'})['content']
+        dimensions = dict(part.strip().split('=') for part in viewport.split(','))
+        rules.append(f'@page fixed{index}{{size:{dimensions["width"]}px {dimensions["height"]}px;margin:0}}')
+        def target(ref):
+            parts = urlsplit(ref)
+            name = parts.path or document.filename
+            if not parts.scheme and not parts.netloc and name in names:
+                return '#' + names[name] + ('--' + unquote(parts.fragment) if parts.fragment else '')
+            return ref
+        for node in soup.find_all(True):
+            # HTML renderers do not recognize XHTML's self-closing spans/divs.
+            if not node.contents and node.name not in {'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'}:
+                node.string = ''
+            if node.get('id') and node['id'] not in {'sbo-rt-content', 'pdf-main', 'outline'}:
+                node['id'] = ident + '--' + node['id']
+            for attr in ('href', 'xlink:href'):
+                if node.get(attr):
+                    node[attr] = target(node[attr])
+            for attr in ('fill', 'stroke', 'filter', 'clip-path', 'mask', 'marker-start', 'marker-mid', 'marker-end'):
+                if node.get(attr) and 'url(' in node[attr]:
+                    node[attr] = css_transform(node[attr], target)
+            if node.get('style'):
+                node['style'] = css_transform(node['style'], target)
+        head.extend(str(node) for node in soup.head.find_all(['style', 'link']))
+        pages.append(f'<section id="{ident}" style="page:fixed{index};break-before:page;'
+                     f'width:{dimensions["width"]}px;height:{dimensions["height"]}px">'
+                     + soup.body.decode_contents() + '</section>')
+    return ('<!doctype html><html lang="' + html.escape(book.source.language, quote=True) + '"><head>'
+            '<meta charset="utf-8"/><title>' + html.escape(book.source.title) + '</title>'
+            '<meta name="author" content="' + html.escape(', '.join(book.source.authors), quote=True) + '"/>'
+            + ''.join(dict.fromkeys(head)) + '<style>' + ''.join(rules)
+            + 'html,body{margin:0;padding:0}</style></head><body>' + ''.join(pages) + '</body></html>')
+
+
 def write_pdf(book: PreparedBook, target: Path) -> None:
     check_pdf_support()
     from weasyprint import HTML
@@ -98,7 +140,10 @@ def write_pdf(book: PreparedBook, target: Path) -> None:
     logger = logging.getLogger('weasyprint')
     logger.addHandler(handler)
     try:
-        HTML(string=combined_html(book), base_url=book.root.resolve().as_uri() + '/',
+        documents, _ = epub_documents(book)
+        fixed = bool(documents) and all(document.fixed for document in documents)
+        markup = fixed_pdf_html(book, documents) if fixed else combined_html(book)
+        HTML(string=markup, media_type='screen' if fixed else 'print', base_url=book.root.resolve().as_uri() + '/',
              url_fetcher=local_fetcher(book.root)).write_pdf(target)
         if errors:
             raise Error('PDF renderer could not render a required resource; export stopped.')
