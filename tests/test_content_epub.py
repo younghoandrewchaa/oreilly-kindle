@@ -28,6 +28,31 @@ def fixture_book():
         [{'title':'Part One', 'reference_id':'urn:orm:book:0131177052/-/one.html', 'children':[{'title':'A note','reference_id':'urn:orm:book:0131177052/-/two.html#note'}]}])
 
 class ContentTests(unittest.TestCase):
+    def test_broken_optional_cover_does_not_leave_missing_assets(self):
+        client = FixtureClient()
+        book = fixture_book()
+        book.cover_url = BASE + 'broken.svg'
+        client.data[book.cover_url] = b'<svg xmlns="http://www.w3.org/2000/svg"><image href="missing.png"/></svg>'
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prepared = prepare_book(book, client, root/'content', lambda _: None)
+            self.assertEqual(prepared.cover, 'assets/cover.svg')
+            write_epub(prepared, root/'book.epub')
+            validate_epub(root/'book.epub')
+
+    def test_missing_cover_gets_packaged_title_art(self):
+        book = fixture_book()
+        book.cover_url = None
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prepared = prepare_book(book, FixtureClient(), root/'content', lambda _: None)
+            self.assertTrue(prepared.cover)
+            write_epub(prepared, root/'book.epub')
+            validate_epub(root/'book.epub')
+            with zipfile.ZipFile(root/'book.epub') as archive:
+                self.assertIn(b'cover-image', archive.read('OEBPS/content.opf'))
+                self.assertEqual(' '.join(ET.fromstring(archive.read('OEBPS/' + prepared.cover)).itertext()), book.title)
+
     def test_complete_epub_has_local_links_and_ordered_spine(self):
         client = FixtureClient()
         with tempfile.TemporaryDirectory() as tmp:
@@ -49,7 +74,7 @@ class ContentTests(unittest.TestCase):
                 package = ET.fromstring(archive.read('OEBPS/content.opf'))
                 ns = {'o':'http://www.idpf.org/2007/opf'}
                 ids = [e.attrib['idref'] for e in package.findall('o:spine/o:itemref',ns)]
-                self.assertEqual(ids, ['chapter-0001','chapter-0002'])
+                self.assertEqual(ids, ['cover','chapter-0001','chapter-0002'])
                 assets = [name for name in archive.namelist() if name.endswith('.svg')]
                 self.assertEqual(len(assets), 2)
             self.assertEqual(client.calls.count(BASE + 'styles/main.css'), 1)

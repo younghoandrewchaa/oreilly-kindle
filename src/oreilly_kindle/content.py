@@ -6,6 +6,7 @@ import json
 import mimetypes
 from pathlib import Path
 import posixpath
+import textwrap
 import xml.etree.ElementTree as ET
 from typing import Callable
 from urllib.parse import unquote, urldefrag, urljoin, urlsplit
@@ -32,6 +33,7 @@ class PreparedBook:
     resources: dict[str, str]  # local name -> MIME type
     toc: list[dict]  # title, href, children
     cover: str | None
+    opens_with_cover: bool = False
 
 
 def css_transform(text: str, rewrite: Callable[[str], str]) -> str:
@@ -237,6 +239,30 @@ def parse_chapter_html(raw: bytes) -> BeautifulSoup:
     tree.set('xmlns:epub', 'http://www.idpf.org/2007/ops')
     tree.set('xmlns:xlink', 'http://www.w3.org/1999/xlink')
     return BeautifulSoup(ET.tostring(tree, encoding='utf-8'), 'xml')
+
+
+def positioned_cover(soup):
+    """A full-page illustration with separately positioned title lettering."""
+    page = soup.select_one('#sbo-rt-content #pdf-main .pdf-page')
+    if page and page.select_one('.pf .bi.x0.y0'):
+        return page
+    return None
+
+
+def title_cover(book: Book, root: Path) -> str:
+    lines = textwrap.wrap(book.title, width=15, max_lines=10, placeholder='…')
+    lettering = ''.join(f'<text x="65" y="{230 + i*78}">{html.escape(line)}</text>'
+                        for i, line in enumerate(lines))
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1400" viewBox="0 0 1000 1400">'
+           '<rect width="1000" height="1400" fill="#142d43"/>'
+           '<path d="M0 1050 L1000 1300 V1400 H0Z" fill="#278885"/>'
+           '<circle cx="830" cy="1180" r="110" fill="#ffc466"/>'
+           '<path d="M65 100H260" stroke="#ffc466" stroke-width="14"/>'
+           '<g font-family="sans-serif" font-size="58" font-weight="bold" fill="white">'
+           + lettering + '</g></svg>')
+    (root/'assets').mkdir(exist_ok=True)
+    (root/'assets/cover.svg').write_text(svg, encoding='utf-8')
+    return 'assets/cover.svg'
 
 
 def cover_page_image(root: Path, filename: str) -> str | None:
@@ -456,10 +482,29 @@ def prepare_book(book: Book, client, root: Path, progress: Callable[[str], None]
             result.append({'title': item.get('title') or 'Contents', 'href': target, 'children': children})
         return result
     toc = navigation(book.toc) if book.toc else [{'title': c.title, 'href': c.filename, 'children': []} for c in kept]
-    cover = store.fetch(urljoin('https://learning.oreilly.com/', book.cover_url)) if book.cover_url else None
-    # Search supplies only a small thumbnail; a book's own cover page usually holds a sharper image,
-    # which Kindle needs for its lock screen.
     page = cover_page_image(root, kept[0].filename)
+    layered = positioned_cover(BeautifulSoup((root / kept[0].filename).read_text(), 'xml'))
+    cover = None
+    if book.cover_url:
+        # An optional SVG may fail after registering nested assets. Only commit complete art.
+        artwork = ResourceStore(client, root, progress)
+        artwork.names.update(store.names)
+        artwork.resources.update(store.resources)
+        try:
+            candidate = urldefrag(artwork.fetch(urljoin('https://learning.oreilly.com/', book.cover_url)))[0]
+            if artwork.resources.get(candidate, '').startswith('image/'):
+                store.resources.update(artwork.resources)
+                cover = candidate
+        except Error:
+            progress('Publisher cover unavailable. Looking for embedded artwork…')
     if page and (not cover or (root / page).stat().st_size > (root / cover).stat().st_size):
         cover = page
-    return PreparedBook(book, root, kept, store.resources, toc, cover)
+    if not cover and layered:
+        image = layered.select_one('.pf .bi.x0.y0').get('src')
+        if store.resources.get(image, '').startswith('image/'):
+            cover = image
+    if not cover:
+        progress('No cover art found. Creating a title cover…')
+        cover = title_cover(book, root)
+        store.resources[cover] = 'image/svg+xml'
+    return PreparedBook(book, root, kept, store.resources, toc, cover, bool(page or layered))

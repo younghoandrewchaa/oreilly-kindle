@@ -33,6 +33,8 @@ After book metadata is accepted, tokens with a known future expiry are saved in 
 
 ## Download
 
+EPUB and PDF downloads include cover art. The exporter uses publisher artwork or an embedded cover page when available. If neither is usable, it creates a title graphic. EPUB files also mark the cover image for library thumbnails.
+
 Running `uv run oreilly-kindle` starts `download` by default. It asks for a book URL and, if needed, your session token:
 
 ```console

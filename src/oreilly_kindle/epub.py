@@ -42,6 +42,12 @@ def write_epub(book: PreparedBook, target: Path) -> None:
     manifest = ET.SubElement(package, f'{{{OPF}}}manifest')
     spine = ET.SubElement(package, f'{{{OPF}}}spine')
     ET.SubElement(manifest, f'{{{OPF}}}item', {'id':'nav', 'href':'nav.xhtml', 'media-type':'application/xhtml+xml', 'properties':'nav'})
+    cover_page = None
+    if book.cover and not book.opens_with_cover:
+        cover_page = xhtml('Cover', '<div epub:type="cover"><img alt="Cover" style="width:100%;height:auto" src="'
+                           + html.escape(book.cover, quote=True) + '"/></div>', language=source.language)
+        ET.SubElement(manifest, f'{{{OPF}}}item', {'id':'cover', 'href':'cover.xhtml', 'media-type':'application/xhtml+xml'})
+        ET.SubElement(spine, f'{{{OPF}}}itemref', {'idref':'cover'})
     for chapter in book.chapters:
         ident = Path(chapter.filename).stem
         attrs = {'id':ident, 'href':chapter.filename, 'media-type':'application/xhtml+xml'}
@@ -54,6 +60,7 @@ def write_epub(book: PreparedBook, target: Path) -> None:
         attrs = {'id':f'asset-{i}', 'href':name, 'media-type':mime}
         if name == book.cover:
             attrs['properties'] = 'cover-image'
+            ET.SubElement(metadata, f'{{{OPF}}}meta', {'name':'cover', 'content':attrs['id']})
         ET.SubElement(manifest, f'{{{OPF}}}item', attrs)
     nav = xhtml('Contents', '<nav epub:type="toc" id="toc"><h1>Contents</h1>' + navigation_html(book.toc) + '</nav>', language=source.language)
     container = '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'
@@ -62,6 +69,8 @@ def write_epub(book: PreparedBook, target: Path) -> None:
         archive.writestr('META-INF/container.xml', container)
         archive.writestr('OEBPS/content.opf', ET.tostring(package, encoding='utf-8', xml_declaration=True))
         archive.writestr('OEBPS/nav.xhtml', nav)
+        if cover_page:
+            archive.writestr('OEBPS/cover.xhtml', cover_page)
         for name in [c.filename for c in book.chapters] + list(book.resources):
             archive.write(book.root / name, 'OEBPS/' + name)
 

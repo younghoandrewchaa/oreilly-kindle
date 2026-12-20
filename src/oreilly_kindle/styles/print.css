@@ -6,8 +6,8 @@
 @page :first { @bottom-center { content: none; } }
 html, body { margin: 0; padding: 0; color: #111; background: white; }
 body { font: 11pt/1.5 Georgia, "DejaVu Serif", "Times New Roman", serif; overflow-wrap: anywhere; }
-.cover { break-after: page; text-align: center; padding-top: 12mm; }
-.cover img { max-width: 95%; max-height: 120mm; }
+.cover { break-after: page; text-align: center; padding: 0; }
+.cover img { display: block; width: 133mm; height: 185mm; object-fit: contain; }
 .cover h1 { font-size: 24pt; bookmark-level: none; }
 .contents { break-after: page; }
 .contents ol { padding-left: 1.4em; }

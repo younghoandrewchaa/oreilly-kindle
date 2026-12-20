@@ -9,6 +9,46 @@ from oreilly_kindle.errors import Error
 from test_content_epub import fixture_book, FixtureClient
 
 class PdfTests(unittest.TestCase):
+    def test_layered_cover_keeps_lettering_before_contents(self):
+        from types import SimpleNamespace
+        from oreilly_kindle.content import LocalChapter, PreparedBook
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/'a.xhtml').write_text(
+                '<html><head/><body><div id="sbo-rt-content"><div id="pdf-main">'
+                '<div class="pdf-page"><div class="pf w0 h0" id="pf1">'
+                '<img class="bi x0 y0" src="art.png"/><div class="t">Publisher title</div>'
+                '</div></div></div></div></body></html>')
+            book = PreparedBook(SimpleNamespace(title='Book', authors=[], language='en'), root,
+                                [LocalChapter('a.xhtml', 'Title')], {}, [], None)
+            markup = combined_html(book, page_size='400px 600px')
+            front = markup.split('<section class="contents">')[0]
+            self.assertIn('art.png', front)
+            self.assertIn('Publisher title', front)
+            self.assertEqual(markup.count('id="a--pf1"'), 1)
+
+    def test_positioned_pages_keep_css_scope_and_dimensions(self):
+        from types import SimpleNamespace
+        from oreilly_kindle.content import LocalChapter, PreparedBook
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/'layout.css').write_text(
+                '#sbo-rt-content .w0{width:400px}#sbo-rt-content .h0{height:600px}'
+                '#sbo-rt-content .pf{position:relative}#sbo-rt-content .t{position:absolute;top:20px}')
+            (root/'a.xhtml').write_text(
+                '<html><head><link rel="stylesheet" href="layout.css"/></head><body>'
+                '<div id="sbo-rt-content"><div id="pdf-main"><div class="pdf-page">'
+                '<div class="pf w0 h0"><div class="t">Hello</div>'
+                '<div class="t" style="left:80px">world</div></div></div></div></div></body></html>')
+            book = PreparedBook(SimpleNamespace(title='Book', authors=[], language='en'), root,
+                                [LocalChapter('a.xhtml', 'Intro')], {'layout.css':'text/css'}, [], None)
+            write_pdf(book, root/'book.pdf')
+            pdf = PdfReader(root/'book.pdf')
+            self.assertEqual(pdf.outline[-1].title, 'Intro')
+            page = pdf.pages[-1]
+            self.assertEqual((page.mediabox.width, page.mediabox.height), (300, 450))
+            self.assertEqual(page.extract_text(extraction_mode='layout').strip().splitlines()[0].split(), ['Hello', 'world'])
+
     def test_combined_anchors_and_rendered_text(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
