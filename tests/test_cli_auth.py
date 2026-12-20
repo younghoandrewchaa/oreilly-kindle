@@ -21,7 +21,8 @@ class AuthTests(unittest.TestCase):
         environment.start()
         self.addCleanup(environment.stop)
 
-    def test_saved_token_skips_prompt_until_expiry(self):
+    @patch('sys.stdin.isatty', return_value=False)
+    def test_saved_token_skips_prompt_until_expiry(self, _isatty):
         from oreilly_kindle.auth import save_session, load_session
         payload = base64.urlsafe_b64encode(json.dumps({'exp': time.time() + 3600}).encode()).rstrip(b'=').decode()
         token = 'header.' + payload + '.SECRET'
@@ -33,6 +34,7 @@ class AuthTests(unittest.TestCase):
              patch('oreilly_kindle.download.download', return_value=[]) as download:
             self.assertEqual(main(['download', '0131177052']), 0)
         self.assertEqual(download.call_args.kwargs['jwt'], token)
+        self.assertEqual(download.call_args.kwargs['format'], 'epub')
         with patch('oreilly_kindle.cli.ask', side_effect=AssertionError('unexpected token prompt')), \
              patch('oreilly_kindle.download.download', return_value=[]) as download:
             self.assertEqual(main(['download', '0131177052', '--jwt', 'OVERRIDE']), 0)
@@ -87,18 +89,27 @@ class AuthTests(unittest.TestCase):
         self.assertNotEqual(result, 0)
         self.assertNotIn('Traceback', err.getvalue())
 
-    def test_missing_book_and_token_are_asked_in_turn(self):
-        from unittest.mock import patch
-        asked = []
-        def fake_ask(prompt, *, secret=False):
-            asked.append((prompt, secret))
-            return 'https://learning.oreilly.com/library/view/x/0131177052/' if not secret else 'TOKEN'
-        with patch('oreilly_kindle.cli.ask', side_effect=fake_ask), \
+    @patch('sys.stdin.isatty', return_value=True)
+    def test_format_prompt_follows_book_and_token(self, _isatty):
+        with patch('oreilly_kindle.cli.ask', side_effect=['0131177052', 'TOKEN', '']) as ask, \
              patch('oreilly_kindle.download.download', return_value=[]) as download:
-            self.assertEqual(main(['download']), 0)
-        self.assertEqual([secret for _, secret in asked], [False, True])
+            self.assertEqual(main([]), 0)
+        self.assertEqual([c.kwargs.get('secret', False) for c in ask.call_args_list],
+                         [False, True, False])
         self.assertEqual(download.call_args.args, ('0131177052',))
         self.assertEqual(download.call_args.kwargs['jwt'], 'TOKEN')
+        self.assertEqual(download.call_args.kwargs['format'], 'epub')
+
+    @patch('sys.stdin.isatty', return_value=True)
+    def test_format_retries_and_explicit_format_skips_prompt(self, _isatty):
+        args = ['download', '0131177052', '--jwt', 'TOKEN']
+        with patch('oreilly_kindle.cli.ask', side_effect=['invalid', ' PDF ']), \
+             patch('oreilly_kindle.download.download', return_value=[]) as download, \
+             contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(main(args), 0)
+            self.assertEqual(download.call_args.kwargs['format'], 'pdf')
+            self.assertEqual(main(args + ['--format', 'both']), 0)
+            self.assertEqual(download.call_args.kwargs['format'], 'both')
 
     def test_bad_link_is_rejected_before_token_is_asked(self):
         from unittest.mock import patch

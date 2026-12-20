@@ -33,15 +33,18 @@ After book metadata is accepted, tokens with a known future expiry are saved in 
 
 ## Download
 
-Run the command without a book or token, and it asks for each in turn:
+Running `uv run oreilly-kindle` starts `download` by default. It asks for a book URL and, if needed, your session token:
 
 ```console
-$ uv run oreilly-kindle download
+$ uv run oreilly-kindle
 Book or chapter URL: https://learning.oreilly.com/library/view/working-effectively-with/0131177052/pre04.html
 orm-jwt cookie value (input hidden):
+Download format (epub/pdf) [epub]:
 ```
 
-The link is checked before the token is requested. The token is not shown as you paste it and stays out of your shell history. Press Ctrl-D at either prompt to cancel.
+Press Enter for EPUB or type `pdf` for PDF. For PDF support, start with `uv run --extra pdf oreilly-kindle`. Passing `--format` to `download` skips this prompt.
+
+The link is checked before the token is requested. The token is not shown as you paste it and stays out of your shell history. Press Ctrl-D at any prompt to cancel.
 
 For scripts, give both on the command line instead; the tool asks only for whichever is missing (using a saved unexpired token when available), and never prompts when input is not a terminal:
 
