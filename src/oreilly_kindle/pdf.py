@@ -38,6 +38,12 @@ def combined_html(book: PreparedBook) -> str:
         soup = BeautifulSoup((book.root / ch.filename).read_text(), 'xml')
         ident = names[ch.filename]
         for node in soup.find_all(True):
+            # HTML ignores the closing slash in XHTML like <span/>, nesting later siblings.
+            if node.is_empty_element and node.name not in {
+                'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
+                'link', 'meta', 'param', 'source', 'track', 'wbr',
+            }:
+                node.can_be_empty_element = False
             if node.get('id'):
                 node['id'] = ident + '--' + node['id']
             for attr in ('href', 'xlink:href'):
