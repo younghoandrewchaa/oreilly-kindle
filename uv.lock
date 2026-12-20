@@ -495,17 +495,15 @@ dependencies = [
     { name = "beautifulsoup4" },
     { name = "curl-cffi" },
     { name = "lxml" },
+    { name = "pypdf" },
     { name = "tinycss2" },
     { name = "tinyhtml5" },
+    { name = "weasyprint" },
 ]
 
 [package.optional-dependencies]
 dev = [
     { name = "pypdf" },
-]
-pdf = [
-    { name = "pypdf" },
-    { name = "weasyprint" },
 ]
 
 [package.metadata]
@@ -513,11 +511,11 @@ requires-dist = [
     { name = "beautifulsoup4", specifier = ">=4.13,<5" },
     { name = "curl-cffi", specifier = ">=0.13,<0.15" },
     { name = "lxml", specifier = ">=5,<7" },
+    { name = "pypdf", specifier = ">=6,<8" },
     { name = "pypdf", marker = "extra == 'dev'", specifier = ">=6,<8" },
-    { name = "pypdf", marker = "extra == 'pdf'", specifier = ">=6,<8" },
     { name = "tinycss2", specifier = ">=1.4,<2" },
     { name = "tinyhtml5", specifier = ">=2,<3" },
-    { name = "weasyprint", marker = "extra == 'pdf'", specifier = ">=70,<71" },
+    { name = "weasyprint", specifier = ">=70,<71" },
 ]
 provides-extras = ["pdf", "dev"]
 

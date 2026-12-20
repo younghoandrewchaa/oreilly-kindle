@@ -112,11 +112,13 @@ class DownloadTests(unittest.TestCase):
     def test_cli_default_success_and_error_exit_codes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
-            args=['download','0131177052','--jwt','SECRET','--format','epub','--output',str(root/'Books')]
+            args=['download','0131177052','--jwt','SECRET','--output',str(root/'Books')]
             stdout,stderr=io.StringIO(),io.StringIO()
             with patch('oreilly_kindle.download.Client',OfflineClient), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
                 self.assertEqual(main(args),0)
                 self.assertEqual(main(args),1)
-            self.assertTrue(stdout.getvalue().strip().endswith('.epub'))
+            paths = [Path(line) for line in stdout.getvalue().splitlines()]
+            self.assertEqual([p.suffix for p in paths], ['.epub', '.pdf'])
+            self.assertTrue(all(p.is_file() for p in paths))
             self.assertNotIn('SECRET',stdout.getvalue()+stderr.getvalue())
             self.assertNotIn('Traceback',stderr.getvalue())

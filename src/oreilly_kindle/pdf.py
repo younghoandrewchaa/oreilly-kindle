@@ -1,4 +1,4 @@
-"""Optional PDF rendering with strictly local resource access."""
+"""PDF rendering with strictly local resource access."""
 import html
 from importlib.resources import files
 import logging
@@ -18,7 +18,7 @@ def check_pdf_support() -> None:
         import weasyprint
         import pypdf
     except (ImportError, OSError):
-        raise Error('PDF support unavailable. Run uv sync --extra pdf and install native Pango libraries; see README.') from None
+        raise Error('PDF support unavailable. Run uv sync and install native Pango libraries; see README.') from None
 
 
 def fixed_page_size(book: PreparedBook) -> str | None:

@@ -1,6 +1,6 @@
 # oreilly-kindle
 
-A small terminal tool for exporting individual O'Reilly books to local EPUB or PDF for personal reading. Requires your own active subscription. O'Reilly does not officially support Kindle export; website changes can break retrieval. This tool does not remove DRM or solve browser challenges.
+A small terminal tool for exporting individual O'Reilly books to local EPUB and PDF for personal reading. Requires your own active subscription. O'Reilly does not officially support Kindle export; website changes can break retrieval. This tool does not remove DRM or solve browser challenges.
 
 This project is independent and is not affiliated with, endorsed by, or sponsored by O'Reilly Media or Amazon. O'Reilly and Kindle are trademarks of their respective owners.
 
@@ -10,14 +10,12 @@ Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and use Py
 
 ```sh
 cd oreilly-kindle
-uv sync --extra pdf
+uv sync
 ```
 
 `uv` creates and manages `.venv`; shell activation is unnecessary.
 
-Plain `uv sync` installs the core EPUB exporter. The `pdf` extra, declared in `pyproject.toml`, adds WeasyPrint and pypdf for PDF export. If you only need EPUB, use `uv sync` and `uv run oreilly-kindle download …`. See [uv's optional dependency documentation](https://docs.astral.sh/uv/concepts/projects/sync/#syncing-optional-dependencies).
-
-The repository includes `uv.lock` to keep dependency versions consistent. Use `uv sync --locked --extra pdf` to install without updating the lockfile. Use `uv lock --upgrade` when you intentionally want dependency updates, then review and commit the changed lockfile.
+The repository includes `uv.lock` to keep dependency versions consistent. Use `uv sync --locked` to install without updating the lockfile. Use `uv lock --upgrade` when you intentionally want dependency updates, then review and commit the changed lockfile.
 
 ## Get your session token
 
@@ -41,21 +39,18 @@ Running `uv run oreilly-kindle` starts `download` by default. It asks for a book
 $ uv run oreilly-kindle
 Book or chapter URL: https://learning.oreilly.com/library/view/working-effectively-with/0131177052/pre04.html
 orm-jwt cookie value (input hidden):
-Download format (epub/pdf) [epub]:
 ```
-
-Press Enter for EPUB or type `pdf` for PDF. For PDF support, start with `uv run --extra pdf oreilly-kindle`. Passing `--format` to `download` skips this prompt.
 
 The link is checked before the token is requested. The token is not shown as you paste it and stays out of your shell history. Press Ctrl-D at any prompt to cancel.
 
 For scripts, give both on the command line instead; the tool asks only for whichever is missing (using a saved unexpired token when available), and never prompts when input is not a terminal:
 
 ```sh
-uv run --extra pdf oreilly-kindle download 'https://learning.oreilly.com/library/view/working-effectively-with/0131177052/pre04.html' \
-  --jwt 'YOUR_ORM_JWT_VALUE' --format both
+uv run oreilly-kindle download 'https://learning.oreilly.com/library/view/working-effectively-with/0131177052/pre04.html' \
+  --jwt 'YOUR_ORM_JWT_VALUE'
 ```
 
-A chapter URL exports the whole book. EPUB is the default; use `--format pdf` or `--format both`. Files go into `./books`; choose a directory with `--output ~/Books`. Each file is named after the book title, for example `Working Effectively with Legacy Code.epub`. Existing files, including another book with the same title, are protected unless you pass `--overwrite`.
+A chapter URL exports the whole book. Both files are created by default. For one file, use `download --format epub` or `download --format pdf`. Files go into `./books`; choose a directory with `--output ~/Books`. Each file is named after the book title, for example `Working Effectively with Legacy Code.epub`. Existing files, including another book with the same title, are protected unless you pass `--overwrite`.
 
 The approved design and implementation plan are under `docs/superpowers/`.
 
@@ -73,14 +68,14 @@ PDF pages use 157 × 210 mm dimensions, 12 mm margins, 11 pt body text and 8.5 p
 
 ## Read on Kindle Scribe
 
-Open [Amazon Send to Kindle](https://www.amazon.co.uk/sendtokindle) yourself and upload the generated EPUB or PDF. EPUB is converted for Kindle reading; copying a raw EPUB over USB is not the intended workflow. For PDF annotation, use Send to Kindle and preserve the original/fixed layout when that option is available. Annotation support varies with device and firmware.
+Open [Amazon Send to Kindle](https://www.amazon.co.uk/sendtokindle) yourself and upload the generated EPUB and PDF. EPUB is converted for Kindle reading; copying a raw EPUB over USB is not the intended workflow. For PDF annotation, use Send to Kindle and preserve the original/fixed layout when that option is available. Annotation support varies with device and firmware.
 
 Amazon documents [supported document types](https://digprjsurvey.amazon.co.uk/csad/help/node/G5WYD9SAF7PGXRNA) and [Scribe note support](https://digprjsurvey.amazon.co.uk/csad/help/node/TNtSm13k3txFI4EvDV). This tool only creates local files and never accesses your Amazon account.
 
 ## Behaviour and troubleshooting
 
 - Progress and errors go to stderr; successful absolute file paths go to stdout. Successful commands exit 0, failures exit 1, and interrupted downloads exit 130.
-- `--format both` downloads chapters/assets once and validates both exports before publishing. Each file is placed atomically. If publication fails after one file is placed, the error lists exactly which file exists.
+- The default command downloads chapters/assets once and validates both exports before publishing. Each file is placed atomically. If publication fails after one file is placed, the error lists exactly which file exists.
 - Some books, such as Pragmatic Bookshelf titles, include blank front matter or files that only mark the end of a part. O'Reilly content wrappers containing only empty `div`, `p` and `br` elements, without inline styles or image metadata, are left out with a progress note; links to them go to the next chapter. Any other chapter without readable content stops the export.
 - Missing required chapters/images/styles stop the export. Temporary staging files are removed on failures or cancellation. There is no persistent resume cache in this version.
 - Temporary DNS lookup failures are retried up to three times. Persistent lookup errors identify the resource hostname; unsafe URLs and hosts resolving to non-public addresses are rejected separately.

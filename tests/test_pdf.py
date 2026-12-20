@@ -91,11 +91,11 @@ class PdfTests(unittest.TestCase):
             for url in ['https://example.com/image.png','file:///etc/passwd']:
                 with self.assertRaises(FatalURLFetchingError): fetcher.fetch(url)
 
-    def test_missing_pdf_extra_explains_installation(self):
+    def test_missing_pdf_dependency_explains_installation(self):
         import builtins
         real_import=builtins.__import__
         def missing(name,*args,**kwargs):
             if name=='weasyprint': raise ImportError('missing')
             return real_import(name,*args,**kwargs)
-        with patch('builtins.__import__',side_effect=missing), self.assertRaisesRegex(Error,'pdf'):
+        with patch('builtins.__import__',side_effect=missing), self.assertRaisesRegex(Error,'uv sync'):
             check_pdf_support()

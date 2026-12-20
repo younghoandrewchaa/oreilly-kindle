@@ -58,22 +58,12 @@ def ask(prompt: str, *, secret: bool = False) -> str:
         raise Error('Cancelled; nothing downloaded.') from None
 
 
-def choose_format() -> str:
-    if not sys.stdin.isatty():
-        return 'epub'
-    while True:
-        choice = ask('Download format (epub/pdf) [epub]: ').strip().lower() or 'epub'
-        if choice in ('epub', 'pdf'):
-            return choice
-        print('Enter epub or pdf.', file=sys.stderr)
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description='Export a book from your O’Reilly session for personal offline reading.')
     sub = parser.add_subparsers(dest='command', required=True)
     get = sub.add_parser('download', help='Export a complete book')
     get.add_argument('book', nargs='?', help='Book or chapter URL, or book identifier (asked if omitted)')
-    get.add_argument('--format', choices=['epub', 'pdf', 'both'], help='Skip the format prompt (default: epub)')
+    get.add_argument('--format', choices=['epub', 'pdf', 'both'], default='both', help='Output format (default: both)')
     get.add_argument('--output', type=Path, default=Path('books'))
     get.add_argument('--jwt', help='Value of your orm-jwt cookie from learning.oreilly.com (asked if omitted)')
     get.add_argument('--overwrite', action='store_true')
@@ -91,7 +81,7 @@ def main(argv: list[str] | None = None) -> int:
                 print('Warning: could not save the session for future downloads.', file=sys.stderr)
         from .download import download
         paths = download(identifier, jwt=jwt, output=args.output,
-                         format=args.format or choose_format(), overwrite=args.overwrite,
+                         format=args.format, overwrite=args.overwrite,
                          progress=lambda message: print(message, file=sys.stderr),
                          on_authenticated=remember_session)
         for path in paths:

@@ -34,7 +34,7 @@ class AuthTests(unittest.TestCase):
              patch('oreilly_kindle.download.download', return_value=[]) as download:
             self.assertEqual(main(['download', '0131177052']), 0)
         self.assertEqual(download.call_args.kwargs['jwt'], token)
-        self.assertEqual(download.call_args.kwargs['format'], 'epub')
+        self.assertEqual(download.call_args.kwargs['format'], 'both')
         with patch('oreilly_kindle.cli.ask', side_effect=AssertionError('unexpected token prompt')), \
              patch('oreilly_kindle.download.download', return_value=[]) as download:
             self.assertEqual(main(['download', '0131177052', '--jwt', 'OVERRIDE']), 0)
@@ -90,26 +90,22 @@ class AuthTests(unittest.TestCase):
         self.assertNotIn('Traceback', err.getvalue())
 
     @patch('sys.stdin.isatty', return_value=True)
-    def test_format_prompt_follows_book_and_token(self, _isatty):
-        with patch('oreilly_kindle.cli.ask', side_effect=['0131177052', 'TOKEN', '']) as ask, \
+    def test_default_only_prompts_for_book_and_token(self, _isatty):
+        with patch('oreilly_kindle.cli.ask', side_effect=['0131177052', 'TOKEN']) as ask, \
              patch('oreilly_kindle.download.download', return_value=[]) as download:
             self.assertEqual(main([]), 0)
         self.assertEqual([c.kwargs.get('secret', False) for c in ask.call_args_list],
-                         [False, True, False])
+                         [False, True])
         self.assertEqual(download.call_args.args, ('0131177052',))
         self.assertEqual(download.call_args.kwargs['jwt'], 'TOKEN')
-        self.assertEqual(download.call_args.kwargs['format'], 'epub')
+        self.assertEqual(download.call_args.kwargs['format'], 'both')
 
     @patch('sys.stdin.isatty', return_value=True)
-    def test_format_retries_and_explicit_format_skips_prompt(self, _isatty):
-        args = ['download', '0131177052', '--jwt', 'TOKEN']
-        with patch('oreilly_kindle.cli.ask', side_effect=['invalid', ' PDF ']), \
-             patch('oreilly_kindle.download.download', return_value=[]) as download, \
-             contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(main(args), 0)
-            self.assertEqual(download.call_args.kwargs['format'], 'pdf')
-            self.assertEqual(main(args + ['--format', 'both']), 0)
-            self.assertEqual(download.call_args.kwargs['format'], 'both')
+    def test_explicit_single_format(self, _isatty):
+        with patch('oreilly_kindle.download.download', return_value=[]) as download:
+            for fmt in ('epub', 'pdf'):
+                self.assertEqual(main(['download', '0131177052', '--jwt', 'TOKEN', '--format', fmt]), 0)
+                self.assertEqual(download.call_args.kwargs['format'], fmt)
 
     def test_bad_link_is_rejected_before_token_is_asked(self):
         from unittest.mock import patch
