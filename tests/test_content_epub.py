@@ -68,7 +68,7 @@ class ContentTests(unittest.TestCase):
                 one = archive.read('OEBPS/chapter-0001.xhtml').decode()
                 self.assertIn('chapter-0002.xhtml#note', one)
                 self.assertNotIn('<script', one)
-                self.assertIn('    return sum(prices)', one)
+                self.assertIn('</code>\n\n    <code>return sum(prices)', one)
                 nav = archive.read('OEBPS/nav.xhtml').decode()
                 self.assertIn('chapter-0002.xhtml#note', nav)
                 package = ET.fromstring(archive.read('OEBPS/content.opf'))

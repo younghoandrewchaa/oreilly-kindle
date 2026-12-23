@@ -210,6 +210,11 @@ class ResourceStore:
 
 
 
+def parse_chapter_xml(markup: bytes | str) -> BeautifulSoup:
+    # Syntax highlighting leaves indentation in whitespace-only nodes between tokens.
+    return BeautifulSoup(markup, 'xml', preserve_whitespace_tags={'pre'})
+
+
 def parse_chapter_html(raw: bytes) -> BeautifulSoup:
     """HTML5 parsing preserves foreign-content names such as SVG viewBox."""
     tree = tinyhtml5.parse(raw, namespace_html_elements=False, default_encoding='utf-8')
@@ -238,7 +243,7 @@ def parse_chapter_html(raw: bytes) -> BeautifulSoup:
     normalize(tree)
     tree.set('xmlns:epub', 'http://www.idpf.org/2007/ops')
     tree.set('xmlns:xlink', 'http://www.w3.org/1999/xlink')
-    return BeautifulSoup(ET.tostring(tree, encoding='utf-8'), 'xml')
+    return parse_chapter_xml(ET.tostring(tree, encoding='utf-8'))
 
 
 def positioned_cover(soup):
@@ -267,7 +272,7 @@ def title_cover(book: Book, root: Path) -> str:
 
 def cover_page_image(root: Path, filename: str) -> str | None:
     """The raster image of a chapter that is a picture with little or no text, such as a cover page."""
-    soup = BeautifulSoup((root / filename).read_text(encoding='utf-8'), 'xml')
+    soup = parse_chapter_xml((root / filename).read_text(encoding='utf-8'))
     images = soup.body.find_all('img') if soup.body else []
     if len(images) != 1 or len(soup.body.get_text(strip=True)) > 100:
         return None
@@ -457,7 +462,7 @@ def prepare_book(book: Book, client, root: Path, progress: Callable[[str], None]
 
     for entry in kept:
         path = root / entry.filename
-        soup = BeautifulSoup(path.read_text(encoding='utf-8'), 'xml')
+        soup = parse_chapter_xml(path.read_text(encoding='utf-8'))
         changed = False
         for node in soup.find_all(['a', 'area'], href=True):
             ref = source_link_fallback(node['href'], entry.filename)
@@ -483,7 +488,7 @@ def prepare_book(book: Book, client, root: Path, progress: Callable[[str], None]
         return result
     toc = navigation(book.toc) if book.toc else [{'title': c.title, 'href': c.filename, 'children': []} for c in kept]
     page = cover_page_image(root, kept[0].filename)
-    layered = positioned_cover(BeautifulSoup((root / kept[0].filename).read_text(), 'xml'))
+    layered = positioned_cover(parse_chapter_xml((root / kept[0].filename).read_text()))
     cover = None
     if book.cover_url:
         # An optional SVG may fail after registering nested assets. Only commit complete art.
