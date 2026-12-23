@@ -57,6 +57,7 @@ class PdfTests(unittest.TestCase):
             self.assertIn('id="chapter-0001--start"',markup)
             self.assertIn('id="chapter-0002--start"',markup)
             self.assertIn('href="#chapter-0002--note"',markup)
+            self.assertIn('</code>\n\n    <code>return sum(prices)', markup)
             path=root/'sample.pdf'
             write_pdf(book,path)
             validate_pdf(path)

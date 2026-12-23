@@ -6,9 +6,7 @@ import re
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from bs4 import BeautifulSoup
-
-from .content import PreparedBook, css_transform, positioned_cover
+from .content import PreparedBook, css_transform, parse_chapter_xml, positioned_cover
 from .epub import navigation_html
 from .errors import Error
 
@@ -25,7 +23,7 @@ def fixed_page_size(book: PreparedBook) -> str | None:
     """Recognize uniform pdf2htmlEX pages and use their screen coordinates."""
     if not book.chapters:
         return None
-    first = BeautifulSoup((book.root / book.chapters[0].filename).read_text(), 'xml')
+    first = parse_chapter_xml((book.root / book.chapters[0].filename).read_text())
     if not first.select_one('#sbo-rt-content #pdf-main .pdf-page .pf.w0.h0'):
         return None
     dimensions = {}
@@ -58,7 +56,7 @@ def combined_html(book: PreparedBook, *, page_size: str | None = None) -> str:
     chapters = []
     front = None
     for ch in book.chapters:
-        soup = BeautifulSoup((book.root / ch.filename).read_text(), 'xml')
+        soup = parse_chapter_xml((book.root / ch.filename).read_text())
         ident = names[ch.filename]
         page = positioned_cover(soup) if page_size and not chapters else None
         for node in soup.find_all(True):
